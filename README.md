@@ -5,22 +5,23 @@
 [![docs.rs](https://docs.rs/ecc-hypercube/badge.svg)](https://docs.rs/ecc-hypercube)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24456001.svg)](https://doi.org/10.5281/zenodo.24456001)
 
-Reed–Muller and Hypercube GLDPC error-correcting codes on the Boolean hypercube, in dependency-free Rust:
-from a 2013 majority-vote decoder to soft decoders that keep pace with 5G-construction polar codes —
+Reed–Muller, cyclic Euclidean Geometry (`EG(2, 2^s)`), and Hypercube GLDPC error-correcting codes on the Boolean hypercube, in dependency-free Rust:
+from a 2013 majority-vote decoder to hard-decision codes that beat equal-rate BCH and soft decoders that keep pace with 5G-construction polar codes —
 built, benchmarked, and cross-checked with AI agents (Gemini and Claude).
 
 ## Why it matters
 
-Most open-source ECC libraries sit at two extremes: small hard-decision crates (Reed–Solomon, Hamming, CRC) or heavy C++/Python research frameworks (AFF3CT, Sionna). `ecc-hypercube` sits in between — a **zero-dependency, `#![forbid(unsafe_code)]` Rust crate** for short- and medium-block soft-decision decoding, built on published hypercube techniques (patent-encumbered polar constructions such as PAC and the 5G NR construction appear only in a research benchmark, not the library; see [Prior art](#prior-art)).
+Most open-source ECC libraries sit at two extremes: small hard-decision crates (Reed–Solomon, Hamming, CRC) or heavy C++/Python research frameworks (AFF3CT, Sionna). `ecc-hypercube` sits in between — a **zero-dependency, `#![forbid(unsafe_code)]` Rust crate** for short- and medium-block hard- and soft-decision decoding, built on published hypercube techniques (patent-encumbered polar constructions such as PAC and the 5G NR construction appear only in a research benchmark, not the library; see [Prior art](#prior-art)).
 
-- **Two complementary hypercube decoders (`n = 128..2048`):** RM automorphism ensemble (`ReedMuller`) for best WER at `n ≤ 512`, and Hypercube **GLDPC** (*Generalized Low-Density Parity-Check*, replacing single parity checks with extended-Hamming hypercube checks; `HypercubeGldpc`) for fast decoding + built-in error detection at `n ≥ 512`.
+- **Two complementary soft decoders (`n = 128..2048`):** RM automorphism ensemble (`ReedMuller`) for best WER at `n ≤ 512`, and Hypercube **GLDPC** (*Generalized Low-Density Parity-Check*, replacing single parity checks with extended-Hamming hypercube checks; `HypercubeGldpc`) for fast decoding + built-in error detection at `n ≥ 512`.
+- **Single-block hard-decision `EgCyclic` (`n = 15..4095`):** Cyclic Euclidean Geometry `EG(2, 2^s)` codes using only 16–256 bytes of shift offsets and zero heap allocations per `decode_packed` — beating equal-rate BCH on both WER (1.5–2× lower at `n = 255`, 3.5–24× lower at `n = 1023` and `4095`) and single-block speed, with built-in failure detection at `n ≥ 1023`.
 - **Provable ML certificates (RM):** `decode_soft_ensemble_checked` proves when no codeword is closer to the received word, letting the ensemble stop early.
-- **Built-in error detection (GLDPC):** 0 undetected errors across ~30M decoded words and 0 false alarms in 4M noise-only trials (`< 1.5e-6` measured; `10⁸`-trial blind-decoding test pending).
-- **Geometry over heavy algebra:** parity checks are subcubes, the 2013 voter polls parallel subcubes, and the ensemble relabels the cube's corners (see the [blog series](#history)).
+- **Built-in error detection (GLDPC & EG):** GLDPC has 0 undetected errors across ~30M decoded words and 0 false alarms in 4M noise-only trials (`< 1.5e-6` measured; `10⁸`-trial blind-decoding test pending); `EgCyclic` returned 1 undetected wrong codeword out of 7,715 uncorrectable blocks at `n = 1023` and `4095`; the other 7,714 were flagged `converged = false`.
+- **Geometry over heavy algebra:** parity checks are subcubes (or tilted affine lines), the 2013 voter polls parallel subcubes, and the ensemble relabels the cube's corners (see the [blog series](#history)).
 
 ### Learn coding theory on one shape
 
-This project started in 2013 when visualizing Hamming `(7, 4)` on a 3D cube and generalizing it to higher dimensions independently led back to Reed–Muller codes (1954). Starting from the **hypercube** instead of finite fields or generator matrices is what made every later step click: halving a cube *is* the Plotkin/Polar butterfly, tilting a cube *is* an affine automorphism (`GA(m, 2)`), the smallest subcube *is* the minimum distance behind the ML proof, and grouping `n` bits into small 4- and 5-cubes two different ways *is* Hypercube GLDPC.
+This project started in 2013 when visualizing Hamming `(7, 4)` on a 3D cube and generalizing it to higher dimensions independently led back to Reed–Muller codes (1954). Starting from the **hypercube** instead of finite fields or generator matrices is what made every later step click: halving a cube *is* the Plotkin/Polar butterfly, tilting checks into affine lines *is* cyclic `EG(2, 2^s)`, tilting a cube *is* an affine automorphism (`GA(m, 2)`), the smallest subcube *is* the minimum distance behind the ML proof, and grouping `n` bits into small 4- and 5-cubes two different ways *is* Hypercube GLDPC.
 
 Every stage stays in the crate (including the bit-for-bit 2013 decoder) so you can trace 70 years of coding theory on **one geometric object**:
 
@@ -28,9 +29,10 @@ Every stage stays in the crate (including the bit-for-bit 2013 decoder) so you c
 | :--- | :--- | :--- |
 | **1. Encoding & parity (1954)** | Bits sit on cube corners; every parity check is a subcube whose corners XOR to 0 (one 12-line `superset_xor` butterfly) | [`src/hypercube.rs`](src/hypercube.rs), [`src/cube_code.rs`](src/cube_code.rs) |
 | **2. Hard voting (1954 / 2013)** | Majority vote across parallel subcubes, kept bit-for-bit identical to the original 2013 C++ decoder | `CubeCode::decode` |
-| **3. Soft list decoding (2006)** | Run the same cube-halving butterfly on soft confidences (LLRs), with an `RM(1, d)` FWHT base case | [`src/list_decoder.rs`](src/list_decoder.rs) |
-| **4. Ensemble + ML proof (1991 / 2021)** | Tilt and relabel the cube's corners (`GA(m, 2)`) to decode from multiple angles; the smallest subcube (`d_min`) certifies ML | `ReedMuller::decode_soft_ensemble_checked` |
-| **5. Hypercube GLDPC (1976 / 1981)** | Scale to `n = 256–2048` by grouping the bits into small 4- and 5-cubes two different ways (the second through a fixed pseudo-random interleaver) and passing FWHT APPs between the two | [`src/gldpc.rs`](src/gldpc.rs) |
+| **3. Cyclic affine lines (1966 / 2001)** | Tilt checks into affine lines on `GF(2^s)^2` (`EG(2, 2^s)`): equal votes per corner, one cyclic orbit (64–256 B), single-block bit-slicing + peeling | [`src/eg_cyclic.rs`](src/eg_cyclic.rs) |
+| **4. Soft list decoding (2006)** | Run the same cube-halving butterfly on soft confidences (LLRs), with an `RM(1, d)` FWHT base case | [`src/list_decoder.rs`](src/list_decoder.rs) |
+| **5. Ensemble + ML proof (1991 / 2021)** | Tilt and relabel the cube's corners (`GA(m, 2)`) to decode from multiple angles; the smallest subcube (`d_min`) certifies ML | `ReedMuller::decode_soft_ensemble_checked` |
+| **6. Hypercube GLDPC (1976 / 1981)** | Scale to `n = 256–2048` by grouping the bits into small 4- and 5-cubes two different ways (the second through a fixed pseudo-random interleaver) and passing FWHT APPs between the two | [`src/gldpc.rs`](src/gldpc.rs) |
 
 The visual walkthroughs live in the [5-part blog series](#history) (Parts 1–2 published, Parts 3–5 coming).
 
@@ -77,6 +79,30 @@ The visual walkthroughs live in the [5-part blog series](#history) (Parts 1–2 
 - **Worst-case latency (GLDPC):** all 50 iterations average **0.33 ms** at `n = 1024` (~3–4× below `ASCL128`'s full `L = 128` fallback, estimated by scaling `SCL32` to `1.1–1.2 ms`).
 - **Where AFF3CT still wins:** `ASCL128` finishes most frames in a cheap first pass, making its *average* pure decode **3–7× faster** than GLDPC (`1.0–4.1 µs` at `n ≤ 1024`) and **0.05–0.60 dB** better on WER (`10⁻⁴`). AFF3CT's software `SCL8` is not its fastest path and hardware `SCL8` is far faster. The RM ensemble has no built-in error detection and a long worst-case tail when uncertified.
 
+## Hard-decision results: `EgCyclic` vs. equal-rate BCH
+
+![Word error rate vs. bit flip rate for EgCyclic and bracketing equal-rate BCH codes at n = 255, 1023 and 4095](docs/wer/eg_wer_curves.svg)
+
+*Binary symmetric channel (random flips), single-block decoding, one Apple M3 Pro core. Data: [`docs/wer/eg_wer.csv`](docs/wer/eg_wer.csv); regenerate with `scripts/eg_curves.py` (stdlib only, no matplotlib required). BCH WER is exact (`P(errors > t)`, independently cross-checked against AFF3CT's algebraic BCH decoder); scalar BCH throughput is measured against an in-file `lib/bch.c`-style decoder in `examples/eg_cyclic_bench.rs` (not the Linux kernel C source).*
+
+| Code (rate, shift table) | Flip rate | Equal-rate BCH WER (`t₁` / `t₂`) | **`EgCyclic` WER** | **1-blk `EgCyclic`** | 1-blk scalar BCH |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **`EG(2, 16)` (255, 175)**<br>68.6%, 64 B<br>*BCH (179, t=10) / (171, t=11)* | 0.00% | 0% / 0% | **0%** | **1,720 Mbps** | 1,377 Mbps |
+| | 1.00% | 6.4×10⁻⁵ / 1.3×10⁻⁵ | **8.5×10⁻⁶** *(17/2M)* | **385 Mbps** | 175 Mbps |
+| | 1.50% | 1.8×10⁻³ / 5.5×10⁻⁴ | **3.3×10⁻⁴** | **324 Mbps** | 145 Mbps |
+| | 2.00% | 1.5×10⁻² / 5.8×10⁻³ | **3.1×10⁻³** | **271 Mbps** | 125 Mbps |
+| | 2.50% | 5.8×10⁻² / 2.8×10⁻² | **1.4×10⁻²** | **194 Mbps** | 110 Mbps |
+| **`EG(2, 32)` (1023, 781)**<br>76.3%, 128 B<br>*BCH (788, t=24) / (778, t=25)* | 0.00% | 0% / 0% | **0%** | **3,032 Mbps** | 1,307 Mbps |
+| | 1.00% | 6.0×10⁻⁵ / 2.3×10⁻⁵ | **5.0×10⁻⁷** *(1/2M)* | **419 Mbps** | 90 Mbps |
+| | 1.50% | 1.4×10⁻² / 7.7×10⁻³ | **6.0×10⁻⁴** | **293 Mbps** | 67 Mbps |
+| | 2.00% | 1.8×10⁻¹ / 1.3×10⁻¹ | **2.4×10⁻²** | **105 Mbps** | 54 Mbps |
+| **`EG(2, 64)` (4095, 3367)**<br>82.2%, 256 B<br>*BCH (3369, t=61) / (3357, t=62)* | 0.00% | 0% / 0% | **0%** | **3,443 Mbps** | 1,030 Mbps |
+| | 1.00% | 1.2×10⁻³ / 7.8×10⁻⁴ | **3.2×10⁻⁵** *(16/500k)* | **208 Mbps** | 30 Mbps |
+| | 1.25% | 7.7×10⁻² / 5.9×10⁻² | **6.6×10⁻³** | **113 Mbps** | 24 Mbps |
+
+- **Speed & footprint:** Single-block `EgCyclic::decode_packed` allocates zero heap memory (even on hard blocks), uses 64–256 B of shift offsets, and runs **1.25–6.9× faster** than the in-file `lib/bch.c`-style scalar BCH decoder across every tested noise level (and **7–50× faster** than AFF3CT's algebraic BCH decoder: `0.33–0.90 µs` vs. `5.2–6.6 µs` at `n = 255`, `1.3–7.8 µs` vs. `45–55 µs` at `n = 1023`, `9.5–33 µs` vs. `494–578 µs` at `n = 4095`).
+- **Failure detection & tradeoffs:** At `n = 1023` and `4095`, the `< 1.25·q` flip cap left only **1 undetected wrong codeword out of 7,715 uncorrectable blocks** (~5.9M blocks decoded); all the others returned `converged = false` with the input unchanged. At `n = 255` (`d_min = 17`), ~25% of bad blocks land on a closer wrong codeword (`converged = true` guarantees a *valid* codeword, not necessarily the sent one past `t = q/2`). Native rates are fixed to `1 − (3/4)^s` (`68.6%`, `76.3%`, `82.2%`), and far below `10⁻⁶` WER BCH's larger minimum distance (23 vs. 17 at `n = 255`) is expected to win; that crossover is not measured.
+
 ### Reproduce
 
 `examples/wer.rs` is a short, std-only Monte-Carlo loop over the public API: random message,
@@ -105,9 +131,15 @@ $W gldpc 1024 3/8 2.125,2.25,2.375  # (1024,385)
 $W gldpc 1024 1/2 2.25,2.375,2.5    # (1024,513)
 $W gldpc 2048 1/2 2.0,2.125         # (2048,1025)
 
-# WER curve figure (docs/wer/): measure every point, then plot (needs matplotlib)
+# WER curve figures (docs/wer/):
+# Soft-decision vs. AFF3CT polar (needs matplotlib)
 python3 scripts/wer_curves.py measure --aff3ct /path/to/aff3ct
 python3 scripts/wer_curves.py plot
+
+# Hard-decision EG(2, 2^s) vs. equal-rate BCH (stdlib Python only)
+cargo run --release --example eg_cyclic_bench
+python3 scripts/eg_curves.py measure
+python3 scripts/eg_curves.py plot
 
 # GLDPC false alarms: decode pure noise and count claimed codewords
 $W gldpc-noise 512 3/8 1000000
@@ -144,6 +176,7 @@ classical:
 
 - **The code and hypercube geometry:** Reed–Muller codes (Muller, 1954; Reed, 1954), where codewords are evaluations of Boolean polynomials on the $m$-dimensional hypercube and "unit cubes" are monomial supports. `CubeCode(m, m - r - 1)` is the punctured length-$(2^m - 1)$ code (leaving vertex `0` empty, like the 7-bit Hamming `(7, 4)` 3-cube in the blog); `ReedMuller::new(r, m)` wraps `CubeCode` and appends an overall parity bit at vertex `0` for the full length-$2^m$ code.
 - **Hard decoder (`decode`):** Irving Reed's 1954 majority-logic decoder over parallel flats (independently rediscovered in the 2013 C++ program via the hypercube picture), accelerated here with a butterfly sweep (`superset_xor`, the standard Boolean/Plotkin transform $F^{\otimes m}$) and 64-bit SWAR popcount voting. It matched the 2013 C++ program bit-for-bit in an offline cross-check of 1,134 randomized jobs ($m = 2\text{--}15$).
+- **Cyclic Euclidean Geometry (`EgCyclic`):** 2D Euclidean Geometry codes $\text{EG}(2, 2^s)$ over $\text{GF}(2^s)^2 \setminus \{(0, 0)\}$ (Weldon, 1966/1967; Rudolph, 1967; Lin, 1968; Kasami, Lin & Peterson, 1968), where every non-origin affine line is a cyclic shift of one $2^s$-point base line and the parity-check matrix has rank $3^s - 1$. Decoded in single-block `[u64; W]` bit-sliced threshold stages backed by $O(1)$-bucketed max-fails-first peeling (Kou, Lin & Fossorier, 2001) and a `< 1.25·q` flip cap.
 - **Soft list decoder (`decode_soft`, `decode_soft_list`):** Dumer–Shabunov recursive list decoding of Reed–Muller codes (2006) and Tal–Vardy Successive Cancellation List (SCL) decoding (2015), using Balatsoukas-Stimming et al.'s hardware-friendly min-sum LLR path metrics (2015), with the same butterfly pattern as `superset_xor` run on soft values. First-order `RM(1, d)` subtrees are decoded exactly with the fast Hadamard transform (Green, 1966).
 - **Automorphism ensemble (`decode_soft_ensemble`):** Geiselhart et al.'s automorphism-ensemble decoding of Reed–Muller codes (2021). RM codes are unchanged by affine relabellings of the cube, $x \mapsto Ax \oplus b$, so the decoder runs on several relabelled copies and keeps the closest codeword. The first copy is the identity, so it is never worse than plain SCL; before running the full list or extra copies, a cheap small-list first pass (`L = 1`, plus `L = 4` when `L ≥ 16`) returns immediately if the decision clears the ML certificate or the ensemble's early-stop bar. For $n \ge 512$ and $2 \le r \le m-2$, each copy after the first is relabelled and then split once by Plotkin's $(u \mid u \oplus v)$ decomposition (Plotkin, 1960), with a small ensemble decoding each half; the ensemble also includes a scale-invariant early-stop heuristic (stopping when the list's runner-up costs more than $1.8\times$ the best path), local variants in this crate.
 - **Hypercube GLDPC (`HypercubeGldpc`):** generalized LDPC codes, which replace single parity checks with short component codes on a Tanner graph (Tanner, 1981). Each bit sits in two extended-Hamming components, i.e. small RM(m − 2, m) cubes, as in Lentmaier and Zigangirov's Hamming-component GLDPC codes (1999). Each component is decoded with the exact symbol-by-symbol APP of Hartmann and Rudolph (1976), computed over the dual code RM(1, m) with a fast Walsh–Hadamard transform.
@@ -243,6 +276,22 @@ if decision.converged {
 }
 ```
 
+```rust
+use ecc_hypercube::EgCyclic;
+
+// Hard-decision cyclic EG(2, 32) = (1023, 781), 76.3% rate, 128 B shift table
+let eg = EgCyclic::new(5)?;
+let msg = vec![true; eg.message_len()];
+let mut rx = eg.encode(&msg)?;
+for pos in [3, 41, 128, 300, 512, 777, 999] {
+    rx[pos] ^= true;
+}
+let decision = eg.decode(&rx)?; // or zero-alloc `decode_packed(&mut words)`
+if decision.converged {
+    // valid codeword within < 1.25*q flips; `decision.message == msg`
+}
+```
+
 A `ReedMuller` locks its list decoder while decoding. To share one instance across threads,
 give each thread an `RmScratch::new()` and call the `*_with_scratch` methods
 (`decode_soft_list_with_scratch`, `decode_soft_checked_with_scratch`,
@@ -265,13 +314,17 @@ number of bit errors, soft SCL round trips, checks that the automorphism ensembl
 worse than plain SCL and that every certified decision is truly maximum likelihood, and a
 bit-exact comparison against the C++ tool's recorded output (including received words beyond
 the correction bound). GLDPC tests cover code dimensions, encode/decode round trips and
-random-codeword AWGN decoding.
+random-codeword AWGN decoding. `EgCyclic` tests cover `s = 2..=6` dimensions, exhaustive
+guaranteed-flip checks at `s = 2` and `s = 3`, random guaranteed-flip recovery up to `n = 4095`,
+beyond-bound codeword invariance, packed/bool equivalence across threads, and the `< 1.25·q` flip cap.
 
-The results tables come from `examples/wer.rs` and AFF3CT (see [Reproduce](#reproduce)).
+The results tables come from `examples/wer.rs`, `examples/eg_cyclic_bench.rs` and AFF3CT (see [Reproduce](#reproduce)).
 The dependency-free benchmarks are timing micro-benchmarks and research baselines:
 
 - `cargo bench --bench codec`: hard-decision latency across code sizes, then hard, SC, SCL-8
   and SCL-32 latency per code.
+- `cargo run --release --example eg_cyclic_bench`: single-block `EgCyclic` (`n = 255, 1023, 4095`)
+  WER and throughput against an in-file `lib/bch.c`-style scalar BCH baseline.
 - `cargo bench --bench simd_bench`: single-thread SCL and ensemble decoding time per word.
 - `cargo run --release --example perf_ci`: fixed single-thread decode workloads. CI runs it on
   every push to `main` and charts the history per commit at

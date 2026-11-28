@@ -7,6 +7,7 @@
 
 use ecc_hypercube::EgCyclic;
 use std::hint::black_box;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 const MAX_WORDS: usize = 64;
@@ -568,7 +569,104 @@ fn run_point(
     );
 }
 
+/// Multi-threaded high-statistics WER measurement for one `(s, p)` point (used by `scripts/eg_curves.py`).
+/// Stops once `target_errors` bad blocks or `max_frames` total blocks are reached.
+fn run_wer_point(s: u32, p: f64, target_errors: usize, max_frames: usize) {
+    let eg = EgCyclic::new(s).unwrap();
+    let w = eg.words_len();
+    let n = eg.codeword_len();
+    let thresh = if p <= 0.0 {
+        0
+    } else {
+        (p * (u64::MAX as f64)) as u64
+    };
+    let n_threads = std::thread::available_parallelism()
+        .map(|v| v.get().min(8))
+        .unwrap_or(1);
+    let total_frames = AtomicUsize::new(0);
+    let total_errors = AtomicUsize::new(0);
+    let total_mis = AtomicUsize::new(0);
+    let chunk = 4096usize;
+
+    std::thread::scope(|scope| {
+        for tid in 0..n_threads {
+            let eg_ref = &eg;
+            let tf = &total_frames;
+            let te = &total_errors;
+            let tm = &total_mis;
+            scope.spawn(move || {
+                let mut rng = 0x5EED_E600_0000_0001u64
+                    ^ ((s as u64) << 40)
+                    ^ ((p.to_bits()) >> 12)
+                    ^ ((tid as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+                let mut rx = [0u64; MAX_WORDS];
+                loop {
+                    if te.load(Ordering::Relaxed) >= target_errors {
+                        break;
+                    }
+                    let prev = tf.fetch_add(chunk, Ordering::Relaxed);
+                    if prev >= max_frames {
+                        tf.fetch_sub(chunk, Ordering::Relaxed);
+                        break;
+                    }
+                    let count = chunk.min(max_frames - prev);
+                    if count < chunk {
+                        tf.fetch_sub(chunk - count, Ordering::Relaxed);
+                    }
+                    let mut errs = 0usize;
+                    let mut mis = 0usize;
+                    for _ in 0..count {
+                        noise_words(n, w, thresh, &mut rng, &mut rx);
+                        let out = eg_ref.decode_packed(&mut rx[..w]).unwrap();
+                        if rx[..w].iter().any(|&x| x != 0) {
+                            errs += 1;
+                            if out.converged {
+                                mis += 1;
+                            }
+                        }
+                    }
+                    if errs > 0 {
+                        te.fetch_add(errs, Ordering::Relaxed);
+                    }
+                    if mis > 0 {
+                        tm.fetch_add(mis, Ordering::Relaxed);
+                    }
+                }
+            });
+        }
+    });
+
+    let errs = total_errors.load(Ordering::Relaxed);
+    let frames = total_frames.load(Ordering::Relaxed);
+    let mis = total_mis.load(Ordering::Relaxed);
+    println!(
+        "s={} n={} k={} p={:.6} errors {} / {} words mis={} wer={:.4e}",
+        s,
+        n,
+        eg.message_len(),
+        p,
+        errs,
+        frames,
+        mis,
+        errs as f64 / frames.max(1) as f64
+    );
+}
+
 fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() >= 2 && args[1] == "point" {
+        if args.len() != 6 {
+            eprintln!("usage: eg_cyclic_bench point <s> <p> <target_errors> <max_frames>");
+            std::process::exit(2);
+        }
+        let s: u32 = args[2].parse().expect("s");
+        let p: f64 = args[3].parse().expect("p");
+        let target_errors: usize = args[4].parse().expect("target_errors");
+        let max_frames: usize = args[5].parse().expect("max_frames");
+        run_wer_point(s, p, target_errors, max_frames);
+        return;
+    }
+
     let mut rng = 0xCAFE_BABE_1234_5678u64;
     let configs: &[(u32, &[f64], usize)] = &[
         (4, &[0.0, 0.005, 0.010, 0.015, 0.020, 0.025], 65536),
