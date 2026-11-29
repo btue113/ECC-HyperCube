@@ -1,10 +1,21 @@
 //! Hypercube Generalized LDPC (GLDPC) codes with exact-MAP Hartmann-Rudolph FWHT SISO decoding.
 //!
-//! Each codeword bit participates in two extended-Hamming hypercube check nodes (Tanner 1981):
+//! Each codeword bit sits on a ring of `na = n / 16` 4D hypercubes `(a, x)` (`x ∈ GF(16)`) and
+//! participates in two extended-Hamming hypercube check nodes (Tanner 1981):
 //! - **Rate 3/8** (`GldpcRate::Rate3_8`): Group A = `RM(2, 4) = (16, 11)` 4-cubes,
-//!   Group B = `RM(2, 4) = (16, 11)` 4-cubes (`(512, 193)`, `(1024, 385)`).
+//!   Group B = `RM(2, 4) = (16, 11)` 4-cubes (`(256, 97)`, `(512, 193)`, `(1024, 385)`, `(2048, 769)`).
 //! - **Rate 1/2** (`GldpcRate::Rate1_2`): Group A = `RM(2, 4) = (16, 11)` 4-cubes,
-//!   Group B = `RM(3, 5) = (32, 26)` 5-cubes (`(512, 257)`, `(1024, 513)`).
+//!   Group B = `RM(3, 5) = (32, 26)` 5-cubes (`(512, 257)`, `(1024, 513)`, `(2048, 1025)`).
+//!
+//! Group B connects to Group A via **pure finite-field multiplicative inversion** (`z ↦ z⁻¹`,
+//! `0 ↦ 0` — zero PRNG shuffles, zero quadratic polynomials):
+//! 1. Invert the local B-cube coordinate `s = y⁻¹` in `GF(16)` (`x⁴ + x + 1`) or `GF(32)` (`x⁵ + x² + 1`),
+//!    bending `GF(2)`-affine 4-flats so weight-4 component words cannot form `4 × 4` product traps.
+//! 2. Scatter subcube offsets via `(s ⊕ 1)⁻¹` in `GF(2^k)` (`k = ⌊log₂ na⌋` for `Rate3_8`, or
+//!    `(t ⊕ 1)⁻¹` in `GF(2^⌊log₂ nb⌋)` paired with `s & 1` for `Rate1_2`), guaranteeing 16 or 32
+//!    distinct A-cubes per B-cube (zero 4-cycles / girth ≥ 6).
+//! 3. Apply the subcube-indexed `GF(16)` Möbius twist `x = ((a % 15) + 1) · (t ⊕ (a & 15))⁻¹`,
+//!    whose `(scale, shift)` pair is unique for every `a < 240` by `gcd(15, 16) = 1`.
 //!
 //! Every check node is decoded with exact-MAP soft-in/soft-out (Hartmann & Rudolph 1976)
 //! directly in the `tanh(-L/2)` domain using a 4- or 5-stage Walsh product butterfly and
@@ -82,16 +93,6 @@ pub struct HypercubeGldpc {
     parity_cols: Vec<usize>,
     /// For each parity bit `p`, bitmask over `0..k` (in `u64` words) specifying which info bits XOR into `parity_cols[p]`.
     parity_masks: Vec<Vec<u64>>,
-}
-
-struct XorShift64(u64);
-impl XorShift64 {
-    fn next(&mut self) -> u64 {
-        self.0 ^= self.0 >> 12;
-        self.0 ^= self.0 << 25;
-        self.0 ^= self.0 >> 27;
-        self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
-    }
 }
 
 #[inline(always)]
@@ -265,84 +266,116 @@ fn hr_map_siso_tanh_32x8(t_in: &[[f32; 8]; 32], t_ext: &mut [[f32; 8]; 32]) {
     }
 }
 
-/// Zero-4-cycle permutation connecting `nb = n/16` RM(2,4) A-checks and `nb = n/16` RM(2,4) B-checks.
-fn make_girth6_perm_16(n: usize) -> Vec<usize> {
-    let mut rng = XorShift64(0x61D9_C0DE_1234_5678u64 ^ ((n as u64) << 16));
-    let nb = n / 16;
-    let a_slots: Vec<Vec<usize>> = (0..nb)
-        .map(|a| {
-            let mut v: Vec<usize> = (0..16).map(|i| a * 16 + i).collect();
-            for i in (1..16).rev() {
-                let j = (rng.next() as usize) % (i + 1);
-                v.swap(i, j);
-            }
-            v
-        })
-        .collect();
-    let mut a_next = vec![0usize; nb];
-    let mut shifts: Vec<usize> = (0..nb).collect();
-    for i in (1..nb).rev() {
-        let j = (rng.next() as usize) % (i + 1);
-        shifts.swap(i, j);
-    }
-    shifts.truncate(16);
-    let mut perm = vec![0usize; n];
-    for b in 0..nb {
-        for (pos, &sh) in shifts.iter().enumerate() {
-            let a = (b + sh) % nb;
-            perm[b * 16 + pos] = a_slots[a][a_next[a]];
-            a_next[a] += 1;
+/// Carry-less multiplication in `GF(2^deg)` modulo `poly` (`0x13` for `GF(16)`, `0x25` for `GF(32)`).
+#[inline]
+fn gf_mul(mut a: usize, mut b: usize, deg: u32, poly: usize) -> usize {
+    let mask = (1usize << deg) - 1;
+    let hi_bit = 1usize << (deg - 1);
+    let mut p = 0usize;
+    for _ in 0..deg {
+        if (b & 1) != 0 {
+            p ^= a;
         }
+        let hi = a & hi_bit;
+        a = (a << 1) & mask;
+        if hi != 0 {
+            a ^= poly & mask;
+        }
+        b >>= 1;
     }
-    perm
+    p
 }
 
-/// Zero-4-cycle permutation connecting `na = n/16` RM(2,4) A-checks and `nb = n/32` RM(3,5) B-checks.
-fn make_girth6_perm_16_32(n: usize) -> Vec<usize> {
-    let mut rng = XorShift64(0x5050_61D9_1234_5678u64 ^ ((n as u64) << 16));
+/// Multiplicative inverse `x^(2^deg - 2)` in `GF(2^deg)` (`0 -> 0`).
+#[inline]
+fn gf_inv(x: usize, deg: u32, poly: usize) -> usize {
+    if x == 0 {
+        return 0;
+    }
+    let mut base = x;
+    let mut acc = 1usize;
+    let mut e = (1usize << deg) - 2;
+    while e > 0 {
+        if (e & 1) != 0 {
+            acc = gf_mul(acc, base, deg, poly);
+        }
+        base = gf_mul(base, base, deg, poly);
+        e >>= 1;
+    }
+    acc
+}
+
+/// Standard primitive polynomials over `GF(2)` for degrees `4..=20` (Peterson & Weldon 1972).
+#[inline]
+fn gf_poly(deg: u32) -> Option<usize> {
+    Some(match deg {
+        4 => 0x13,
+        5 => 0x25,
+        6 => 0x43,
+        7 => 0x83,
+        8 => 0x11D,
+        9 => 0x211,
+        10 => 0x409,
+        11 => 0x805,
+        12 => 0x1053,
+        13 => 0x201B,
+        14 => 0x402B,
+        15 => 0x8003,
+        16 => 0x1100B,
+        17 => 0x20009,
+        18 => 0x40081,
+        19 => 0x80027,
+        20 => 0x100009,
+        _ => return None,
+    })
+}
+
+/// Deterministic zero-4-cycle pure `GF`-inversion permutation connecting `na = n/16` `RM(2, 4)`
+/// A-cubes and `na = n/16` `RM(2, 4)` B-cubes:
+/// - `s = y⁻¹` in `GF(16)` (`x⁴ + x + 1`),
+/// - `step = (s ⊕ 1)⁻¹` in `GF(2^⌊log₂ na⌋)`, `a = (b + step) mod na` (16 distinct A-cubes per B-cube),
+/// - `x = ((a % 15) + 1) · (s ⊕ (a & 15))⁻¹` in `GF(16)`.
+fn make_girth6_perm_16(n: usize) -> Result<Vec<usize>, Error> {
     let na = n / 16;
-    let nb = n / 32;
-    let a_slots: Vec<Vec<usize>> = (0..na)
-        .map(|a| {
-            let mut v: Vec<usize> = (0..16).map(|i| a * 16 + i).collect();
-            for i in (1..16).rev() {
-                let j = (rng.next() as usize) % (i + 1);
-                v.swap(i, j);
-            }
-            v
-        })
-        .collect();
-    let mut a_next = vec![0usize; na];
-
-    let mut evens: Vec<usize> = (0..na).step_by(2).collect();
-    let mut odds: Vec<usize> = (1..na).step_by(2).collect();
-    for i in (1..evens.len()).rev() {
-        let j = (rng.next() as usize) % (i + 1);
-        evens.swap(i, j);
-    }
-    for i in (1..odds.len()).rev() {
-        let j = (rng.next() as usize) % (i + 1);
-        odds.swap(i, j);
-    }
-    evens.truncate(16);
-    odds.truncate(16);
-    let mut shifts = Vec::with_capacity(32);
-    shifts.extend_from_slice(&evens);
-    shifts.extend_from_slice(&odds);
-    for i in (1..32).rev() {
-        let j = (rng.next() as usize) % (i + 1);
-        shifts.swap(i, j);
-    }
-
+    let k = na.ilog2();
+    let poly_k = gf_poly(k).ok_or(Error::Unsupported("HypercubeGldpc block length too large"))?;
     let mut perm = vec![0usize; n];
-    for b in 0..nb {
-        for (pos, &sh) in shifts.iter().enumerate() {
-            let a = (2 * b + sh) % na;
-            perm[b * 32 + pos] = a_slots[a][a_next[a]];
-            a_next[a] += 1;
+    for b in 0..na {
+        for y in 0..16 {
+            let s = gf_inv(y, 4, 0x13);
+            let step = gf_inv(s ^ 1, k, poly_k);
+            let a = (b + step) % na;
+            let x = gf_mul((a % 15) + 1, gf_inv(s ^ (a & 15), 4, 0x13), 4, 0x13);
+            perm[b * 16 + y] = a * 16 + x;
         }
     }
-    perm
+    Ok(perm)
+}
+
+/// Deterministic zero-4-cycle pure `GF`-inversion permutation connecting `na = n/16` `RM(2, 4)`
+/// A-cubes and `nb = n/32` `RM(3, 5)` B-cubes:
+/// - `s = y⁻¹` in `GF(32)` (`x⁵ + x² + 1`), `t = s >> 1` (`0..16` bijection on both parities of `s`),
+/// - `step = ((t ⊕ 1)⁻¹ << 1) | (s & 1)` with `(t ⊕ 1)⁻¹` in `GF(2^⌊log₂ nb⌋)`,
+///   `a = (2b + step) mod na` (16 even + 16 odd distinct A-cubes per B-cube),
+/// - `x = ((a % 15) + 1) · (t ⊕ (a & 15))⁻¹` in `GF(16)`.
+fn make_girth6_perm_16_32(n: usize) -> Result<Vec<usize>, Error> {
+    let na = n / 16;
+    let nb = n / 32;
+    let k_half = nb.ilog2();
+    let poly_kh =
+        gf_poly(k_half).ok_or(Error::Unsupported("HypercubeGldpc block length too large"))?;
+    let mut perm = vec![0usize; n];
+    for b in 0..nb {
+        for y in 0..32 {
+            let s = gf_inv(y, 5, 0x25);
+            let t = s >> 1;
+            let step = (gf_inv(t ^ 1, k_half, poly_kh) << 1) | (s & 1);
+            let a = (2 * b + step) % na;
+            let x = gf_mul((a % 15) + 1, gf_inv(t ^ (a & 15), 4, 0x13), 4, 0x13);
+            perm[b * 32 + y] = a * 16 + x;
+        }
+    }
+    Ok(perm)
 }
 
 /// Build the combined parity-check matrix `H` and reduce it to RREF over GF(2) to obtain
@@ -464,8 +497,8 @@ impl HypercubeGldpc {
             ));
         }
         let perm = match rate {
-            GldpcRate::Rate3_8 => make_girth6_perm_16(n),
-            GldpcRate::Rate1_2 => make_girth6_perm_16_32(n),
+            GldpcRate::Rate3_8 => make_girth6_perm_16(n)?,
+            GldpcRate::Rate1_2 => make_girth6_perm_16_32(n)?,
         };
         let (info_cols, parity_cols, parity_masks) = build_systematic_encoder(n, &perm, rate);
         let k = info_cols.len();
@@ -878,10 +911,90 @@ impl HypercubeGldpc {
 mod tests {
     use super::*;
 
+    struct XorShift64(u64);
+    impl XorShift64 {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 >> 12;
+            self.0 ^= self.0 << 25;
+            self.0 ^= self.0 >> 27;
+            self.0.wrapping_mul(0x2545_F491_4F6C_DD1D)
+        }
+    }
+
     fn gaussian(rng: &mut XorShift64) -> f64 {
         let a = ((rng.next() >> 11) as f64 + 0.5) / ((1u64 << 53) as f64);
         let b = ((rng.next() >> 11) as f64 + 0.5) / ((1u64 << 53) as f64);
         (-2.0 * a.ln()).sqrt() * (2.0 * std::f64::consts::PI * b).cos()
+    }
+
+    #[test]
+    fn gf_inversion_bijection_and_girth6() {
+        for deg in 4..=20 {
+            let poly = gf_poly(deg).unwrap();
+            assert_eq!(gf_inv(0, deg, poly), 0);
+            for x in 1..16usize {
+                let inv = gf_inv(x, deg, poly);
+                assert_eq!(gf_mul(x, inv, deg, poly), 1, "bad inverse at deg={deg}, x={x}");
+            }
+        }
+        for &(n, rate) in &[
+            (256, GldpcRate::Rate3_8),
+            (384, GldpcRate::Rate3_8),
+            (512, GldpcRate::Rate3_8),
+            (640, GldpcRate::Rate3_8),
+            (1024, GldpcRate::Rate3_8),
+            (2048, GldpcRate::Rate3_8),
+            (512, GldpcRate::Rate1_2),
+            (768, GldpcRate::Rate1_2),
+            (1024, GldpcRate::Rate1_2),
+            (1536, GldpcRate::Rate1_2),
+            (2048, GldpcRate::Rate1_2),
+        ] {
+            let code = HypercubeGldpc::new(n, rate).unwrap();
+            let mut seen = vec![false; n];
+            for &p in &code.perm {
+                assert!(!seen[p], "duplicate vertex {p} at n={n}");
+                seen[p] = true;
+            }
+            let na = n / 16;
+            let b_sz = match rate {
+                GldpcRate::Rate3_8 => 16,
+                GldpcRate::Rate1_2 => 32,
+            };
+            let nb = n / b_sz;
+            for b in 0..nb {
+                let mut visited_a = vec![false; na];
+                for y in 0..b_sz {
+                    let a = code.perm[b * b_sz + y] / 16;
+                    assert!(!visited_a[a], "4-cycle between A={a} and B={b} at n={n}");
+                    visited_a[a] = true;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_pure_noise() {
+        let mut rng = XorShift64(0xDEAD_BEEF_1234_5678);
+        for &(n, rate) in &[
+            (256, GldpcRate::Rate3_8),
+            (512, GldpcRate::Rate1_2),
+            (1024, GldpcRate::Rate1_2),
+        ] {
+            let code = HypercubeGldpc::new(n, rate).unwrap();
+            let r = code.message_len() as f64 / n as f64;
+            let sigma = (1.0 / (2.0 * r * 10f64.powf(2.5 / 10.0))).sqrt();
+            let scale = (2.0 / (sigma * sigma)) as f32;
+            let mut scratch = code.scratch();
+            let mut llrs = vec![0.0f32; n];
+            for _ in 0..300 {
+                for slot in llrs.iter_mut() {
+                    *slot = scale * ((sigma * gaussian(&mut rng)) as f32);
+                }
+                let (_, converged) = code.decode_into_scratch(&llrs, 50, &mut scratch).unwrap();
+                assert!(!converged, "pure noise falsely accepted at n={n}");
+            }
+        }
     }
 
     #[test]

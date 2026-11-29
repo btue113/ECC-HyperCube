@@ -16,6 +16,7 @@
 
 pub mod cube_code;
 pub mod eg_cyclic;
+pub mod eg_lines;
 pub mod gldpc;
 pub mod hypercube;
 mod list_decoder;
@@ -23,6 +24,7 @@ pub mod reed_muller;
 
 pub use cube_code::{CubeCode, RmScratch, SoftDecision};
 pub use eg_cyclic::{EgCyclic, EgDecision, EgPackedDecision};
+pub use eg_lines::{Ag3LineCode, Ag3Scratch, LineSoftDecision};
 pub use gldpc::{GldpcDecision, GldpcRate, GldpcScratch, HypercubeGldpc};
 pub use hypercube::HyperCube;
 pub use reed_muller::ReedMuller;
