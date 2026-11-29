@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""README charts: Plotly figures from the measured CSVs in docs/wer/.
+
+    pip install plotly kaleido      # kaleido renders the static SVGs (it uses a local Chrome)
+    python3 scripts/charts.py       # writes docs/wer/<chart>.html and docs/wer/<chart>.svg
+
+Each chart is written twice from the same figure: an interactive page (hover for exact values,
+click the legend to hide a curve) and a static SVG preview that the README embeds and links to
+the interactive page on GitHub Pages. Every WER panel also draws the finite-length limit for its
+(n, k): the normal approximation (Polyanskiy, Poor & Verdú 2010), roughly the best any code of
+that size can do, on BPSK/AWGN for the soft charts and on the BSC for the hard ones.
+
+Data:
+    wer.csv, latency.csv        soft decoding (scripts/wer_curves.py measure / measure-latency)
+    eg_wer.csv, eg_latency.csv  hard decoding (scripts/eg_curves.py measure / measure-latency)
+"""
+import csv
+import math
+import os
+import sys
+from statistics import NormalDist
+
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+OUT = os.path.join(ROOT, "docs", "wer")
+sys.path.insert(0, HERE)
+from normal_approx import info_density_moments  # noqa: E402  (stdlib-only helper in this folder)
+
+INK, MUTED, GRID, LIMIT = "#18181a", "#5d5c66", "#e6e5e0", "#3c3b40"
+FONT = "Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif"
+Q = NormalDist()
+
+# Decoder families: colour, dash, marker. One legend entry per family across all panels.
+FAMILIES = {
+    "Ag3 (512, 223) line bundles": ("#c23b6e", "solid", "cross"),
+    "RM ensemble 32×8": ("#2a78d6", "solid", "circle"),
+    "RM ensemble, fast (8×4; 16×4 at n = 512)": ("#158f64", "solid", "square"),
+    "Hypercube GLDPC": ("#6250d6", "solid", "diamond"),
+    "Polar SCL8 + CRC-11 (AFF3CT)": ("#d9581f", "dash", "triangle-up"),
+    "Polar ASCL128 + CRC-11 (AFF3CT)": ("#d0628e", "dash", "triangle-down"),
+    "EgCyclic": ("#2a78d6", "solid", "circle"),
+    "BCH, next rate below EgCyclic": ("#d9581f", "dash", "triangle-up"),
+    "BCH, next rate above EgCyclic": ("#d0628e", "dash", "triangle-down"),
+}
+SOFT_FAMILY = {
+    "Ag3 (512, 223)": "Ag3 (512, 223) line bundles",
+    "RM ensemble 32×8": "RM ensemble 32×8",
+    "RM ensemble 8×4": "RM ensemble, fast (8×4; 16×4 at n = 512)",
+    "RM ensemble 16×4": "RM ensemble, fast (8×4; 16×4 at n = 512)",
+    "GLDPC (512, 257)": "Hypercube GLDPC",
+    "GLDPC (1024, 513)": "Hypercube GLDPC",
+    "Polar SCL8 + CRC-11": "Polar SCL8 + CRC-11 (AFF3CT)",
+    "Polar ASCL128 + CRC-11": "Polar ASCL128 + CRC-11 (AFF3CT)",
+}
+HARD_FAMILY = {"EgCyclic": "EgCyclic", "BCH_lo": "BCH, next rate below EgCyclic",
+               "BCH_hi": "BCH, next rate above EgCyclic"}
+SOFT_PANELS = ["(128, 64)", "(256, 163)", "(512, 256)", "(1024, 513)"]
+HARD_PANELS = ["(255, 175)", "(1023, 781)", "(4095, 3367)"]
+
+
+def rows(name):
+    with open(os.path.join(OUT, name), encoding="utf-8", newline="") as fh:
+        return list(csv.DictReader(fh))
+
+
+def awgn_limit(n, k, ebn0):
+    """Normal-approximation WER of the best (n, k) code on BPSK/AWGN at Eb/N0 (dB), rate k/n."""
+    sigma = math.sqrt(1.0 / (2.0 * (k / n) * 10 ** (ebn0 / 10.0)))
+    c, v = info_density_moments(sigma, steps=1200)
+    return 1.0 - Q.cdf((n * c - k + 0.5 * math.log2(n)) / math.sqrt(n * v))
+
+
+def bsc_limit(n, k, p):
+    """Normal-approximation WER of the best (n, k) code on the BSC with flip probability p."""
+    h = -p * math.log2(p) - (1 - p) * math.log2(1 - p)
+    v = p * (1 - p) * math.log2((1 - p) / p) ** 2
+    return 1.0 - Q.cdf((n * (1 - h) - k + 0.5 * math.log2(n)) / math.sqrt(n * v))
+
+
+def base_figure(panels, cols, height, title, subtitle):
+    fig = make_subplots(rows=math.ceil(len(panels) / cols), cols=cols, shared_yaxes=True,
+                        subplot_titles=[f"n, k = {p}" for p in panels],
+                        horizontal_spacing=0.04, vertical_spacing=0.13)
+    fig.update_layout(
+        width=1200, height=height, template="plotly_white", paper_bgcolor="white", plot_bgcolor="white",
+        font=dict(family=FONT, size=14, color=INK),
+        title=dict(text=f"<b>{title}</b><br><span style='font-size:13px;color:{MUTED}'>{subtitle}</span>",
+                   x=0.01, xanchor="left", y=1, yanchor="top", pad=dict(t=16), font=dict(size=20)),
+        margin=dict(l=80, r=24, t=215, b=70),
+        legend=dict(orientation="h", x=0.0, xanchor="left", yref="container", y=1 - 122 / height,
+                    yanchor="top", font=dict(size=13),
+                    itemclick="toggle", itemdoubleclick="toggleothers", entrywidth=0, tracegroupgap=4),
+        hovermode="closest", hoverlabel=dict(font=dict(family=FONT, size=13)),
+    )
+    for a in fig.layout.annotations:  # panel titles
+        a.update(x=a.x - 0.5 / cols + 0.012, xanchor="left", font=dict(size=15, color=INK))
+    fig.update_xaxes(gridcolor=GRID, zeroline=False, linecolor=MUTED, ticks="outside", tickcolor=MUTED,
+                     color=MUTED, showline=True)
+    fig.update_yaxes(gridcolor=GRID, zeroline=False, linecolor=MUTED, color=MUTED, showline=True,
+                     type="log", exponentformat="power", minor=dict(showgrid=True, gridcolor="#f1f0ec"))
+    return fig
+
+
+def add_series(fig, row, col, family, label, xs, ys, hover, seen, xunit):
+    color, dash, symbol = FAMILIES[family]
+    fig.add_trace(go.Scatter(
+        x=xs, y=ys, mode="lines+markers", name=family, legendgroup=family, showlegend=family not in seen,
+        line=dict(color=color, width=2.6, dash=dash),
+        marker=dict(color=color, size=9, symbol=symbol, line=dict(color="white" if symbol != "cross" else color,
+                                                                   width=1.2)),
+        customdata=hover, hovertemplate=f"<b>{label}</b><br>{xunit}<br>%{{customdata}}<extra></extra>",
+    ), row=row, col=col)
+    seen.add(family)
+
+
+def add_limit(fig, row, col, label, xs, ys, seen, dash="longdash"):
+    pts = [(x, y) for x, y in zip(xs, ys) if 1e-8 < y < 0.97]
+    name = "Finite-length limit (normal approximation)"
+    fig.add_trace(go.Scatter(
+        x=[p[0] for p in pts], y=[p[1] for p in pts], mode="lines", name=name, legendgroup="limit",
+        showlegend="limit" not in seen, line=dict(color=LIMIT, width=1.6, dash=dash),
+        hovertemplate=f"<b>Limit {label}</b><br>%{{x:.3g}}<br>WER %{{y:.2e}}<extra></extra>",
+    ), row=row, col=col)
+    seen.add("limit")
+
+
+def ref_line(fig, row, col):
+    fig.add_hline(y=1e-4, line=dict(color=MUTED, width=1, dash="dot"), row=row, col=col)
+
+
+def soft_wer():
+    data = rows("wer.csv")
+    fig = base_figure(SOFT_PANELS, 2, 1000, "Soft decision: ecc-hypercube vs. 5G polar codes, BPSK/AWGN",
+                      "Word error rate vs. Eb/N0 on the payload rate k/n, 8 threads, ~100 word errors per point. "
+                      "Polar: AFF3CT, 5G construction, same payload k plus CRC-11.<br>Dashed grey: the "
+                      "finite-length limit for each panel's (n, k); Ag3 has k = 223, so its limit sits left "
+                      "of the rate-½ one. Dotted: WER 10⁻⁴.")
+    seen = set()
+    for i, panel in enumerate(SOFT_PANELS):
+        r, c = i // 2 + 1, i % 2 + 1
+        series = sorted({d["series"] for d in data if d["panel"] == panel}, key=list(SOFT_FAMILY).index)
+        limits = {}
+        for s in series:
+            pts = sorted((float(d["ebn0"]), int(d["errors"]), int(d["words"]), int(d["n"]), int(d["k"]))
+                         for d in data if d["panel"] == panel and d["series"] == s and int(d["errors"]) > 0)
+            n, k = pts[0][3], pts[0][4]
+            limits[(n, k)] = True
+            add_series(fig, r, c, SOFT_FAMILY[s], f"{s}", [p[0] for p in pts], [p[1] / p[2] for p in pts],
+                       [f"WER {e / w:.2e}  ({e:,} / {w:,} words)" for _, e, w, _, _ in pts], seen,
+                       "Eb/N0 %{x:.2f} dB")
+        xs = [0.75 + j * 0.025 for j in range(160)]
+        for (n, k) in sorted(limits, key=lambda nk: -nk[1]):
+            add_limit(fig, r, c, f"({n}, {k})", xs, [awgn_limit(n, k, x) for x in xs], seen,
+                      dash="longdash" if k != 223 else "dashdot")
+        ref_line(fig, r, c)
+        lo = min(float(d["ebn0"]) for d in data if d["panel"] == panel)
+        hi = max(float(d["ebn0"]) for d in data if d["panel"] == panel)
+        fig.update_xaxes(range=[lo - 0.6, hi + 0.15], dtick=0.5, row=r, col=c)
+        fig.update_xaxes(title_text="Eb/N0 (dB)" if r == 2 else None, row=r, col=c)
+    fig.update_yaxes(range=[-6, 0], dtick=1)
+    fig.update_yaxes(title_text="Word error rate", col=1)
+    return fig
+
+
+def soft_latency():
+    data, wer = rows("latency.csv"), rows("wer.csv")
+    fig = base_figure(SOFT_PANELS, 2, 980, "Decode time: ecc-hypercube vs. 5G polar codes, one thread",
+                      "Mean pure-decode µs per word on one Apple M3 Pro core, at the same points as the WER chart. "
+                      "Polar: AFF3CT decode_siho.")
+    seen = set()
+    for i, panel in enumerate(SOFT_PANELS):
+        r, c = i // 2 + 1, i % 2 + 1
+        series = sorted({d["series"] for d in data if d["panel"] == panel}, key=list(SOFT_FAMILY).index)
+        for s in series:
+            pts = sorted((float(d["ebn0"]), float(d["us"])) for d in data if d["panel"] == panel and d["series"] == s)
+            werat = {float(w["ebn0"]): float(w["wer"]) for w in wer if w["panel"] == panel and w["series"] == s}
+            add_series(fig, r, c, SOFT_FAMILY[s], s, [p[0] for p in pts], [p[1] for p in pts],
+                       [f"{us:,.1f} µs per word  (WER {werat.get(x, float('nan')):.1e})" for x, us in pts], seen,
+                       "Eb/N0 %{x:.2f} dB")
+        fig.update_xaxes(dtick=0.5, title_text="Eb/N0 (dB)" if r == 2 else None, row=r, col=c)
+    fig.update_yaxes(dtick=1)
+    fig.update_yaxes(title_text="Decode time per word (µs)", col=1)
+    return fig
+
+
+def hard(value_key, title, subtitle, y_title, with_limit):
+    data = rows("eg_wer.csv" if value_key == "wer" else "eg_latency.csv")
+    fig = base_figure(HARD_PANELS, 3, 700, title, subtitle)
+    seen = set()
+    for i, panel in enumerate(HARD_PANELS):
+        c = i + 1
+        for s in ("EgCyclic", "BCH_lo", "BCH_hi"):
+            ds = sorted((d for d in data if d["panel"] == panel and d["series"] == s), key=lambda d: float(d["p_pct"]))
+            ds = [d for d in ds if float(d[value_key]) > 0]
+            if not ds:
+                continue
+            n, k = int(ds[0]["n"]), int(ds[0]["k"])
+            label = f"EgCyclic ({n}, {k})" if s == "EgCyclic" else f"BCH ({n}, {k})"
+            if value_key == "wer":
+                hover = [(f"WER {float(d['wer']):.2e}  ({int(d['errors']):,} / {int(d['words']):,} blocks)"
+                          if d["errors"] else f"WER {float(d['wer']):.2e}  (exact)") for d in ds]
+            else:
+                hover = [f"{float(d['us']):,.2f} µs per block" for d in ds]
+            add_series(fig, 1, c, HARD_FAMILY[s], label, [float(d["p_pct"]) for d in ds],
+                       [float(d[value_key]) for d in ds], hover, seen, "flip rate %{x:.3g}%")
+        if with_limit:
+            eg = [d for d in data if d["panel"] == panel and d["series"] == "EgCyclic"]
+            n, k = int(eg[0]["n"]), int(eg[0]["k"])
+            ps = sorted({float(d["p_pct"]) for d in data if d["panel"] == panel})
+            xs = [ps[0] - 0.4 + j * (ps[-1] - ps[0] + 0.55) / 120 for j in range(121)]
+            add_limit(fig, 1, c, f"({n}, {k})", xs, [bsc_limit(n, k, x / 100) for x in xs], seen)
+            ref_line(fig, 1, c)
+        ps = sorted({float(d["p_pct"]) for d in data if d["panel"] == panel})
+        fig.update_xaxes(range=[ps[0] - (0.45 if with_limit else 0.1), ps[-1] + 0.1], title_text="Bit flip rate (%)",
+                         row=1, col=c)
+    if value_key == "wer":
+        fig.update_yaxes(range=[-7, 0], dtick=1)
+    else:
+        fig.update_yaxes(dtick=1)
+    fig.update_yaxes(title_text=y_title, col=1)
+    return fig
+
+
+def save(fig, name):
+    html = os.path.join(OUT, f"{name}.html")
+    fig.write_html(html, include_plotlyjs="cdn", full_html=True,
+                   config={"displaylogo": False, "responsive": True,
+                           "modeBarButtonsToRemove": ["select2d", "lasso2d"]},
+                   default_width="100%", default_height=f"{fig.layout.height}px")
+    fig.write_image(os.path.join(OUT, f"{name}.svg"), format="svg")
+    if os.environ.get("CHARTS_PNG"):  # optional full-size PNGs for checking the layout
+        fig.write_image(os.path.join(os.environ["CHARTS_PNG"], f"{name}.png"), format="png")
+    print(f"wrote {html} and {name}.svg")
+
+
+def main():
+    save(soft_wer(), "wer_curves")
+    save(soft_latency(), "latency_curves")
+    save(hard("wer", "Hard decision: EgCyclic vs. equal-rate BCH, binary symmetric channel",
+              "Word error rate vs. bit flip rate, single-block decoding. BCH: exact tail P(errors > t) of the "
+              "two equal-rate BCH codes just below and above EgCyclic's rate.<br>Dashed grey: finite-length "
+              "limit on the BSC for EgCyclic's (n, k). Dotted: WER 10⁻⁴.",
+              "Word error rate", True), "eg_wer_curves")
+    save(hard("us", "Decode time: EgCyclic vs. equal-rate BCH, one thread",
+              "Mean µs per block on one Apple M3 Pro core, same flip rates as the WER chart. "
+              "BCH: in-file lib/bch.c-style scalar decoder.",
+              "Decode time per block (µs)", False), "eg_latency")
+
+
+if __name__ == "__main__":
+    main()

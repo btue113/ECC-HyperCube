@@ -652,6 +652,99 @@ fn run_wer_point(s: u32, p: f64, target_errors: usize, max_frames: usize) {
     );
 }
 
+/// Equal-rate BCH bracket for `eg`: the highest-rate `t` with `k >= k_EG`, and `t + 1`.
+fn bch_bracket(eg: &EgCyclic) -> (ScalarBch, ScalarBch) {
+    let m = 2 * eg.s();
+    let t_hi = (1..400)
+        .take_while(|&t| ScalarBch::new(m, t).k >= eg.message_len())
+        .last()
+        .unwrap_or(1);
+    (ScalarBch::new(m, t_hi), ScalarBch::new(m, t_hi + 1))
+}
+
+/// Median over `reps` runs of the mean decode time per block (µs) of `decode` over `pool`.
+fn median_us(
+    pool: &[[u64; MAX_WORDS]],
+    reps: usize,
+    mut decode: impl FnMut(&mut [u64; MAX_WORDS]),
+) -> f64 {
+    let mut work = [0u64; MAX_WORDS];
+    let mut copy_runs = 0usize;
+    let tc = Instant::now();
+    while tc.elapsed() < Duration::from_millis(50) {
+        for src in pool {
+            work = *black_box(src);
+            black_box(&mut work);
+            copy_runs += 1;
+        }
+    }
+    let copy_us = tc.elapsed().as_secs_f64() * 1e6 / copy_runs as f64;
+    let mut times: Vec<f64> = (0..reps)
+        .map(|_| {
+            let t0 = Instant::now();
+            let mut runs = 0usize;
+            while t0.elapsed() < Duration::from_millis(150) {
+                for src in pool {
+                    work = *black_box(src);
+                    decode(black_box(&mut work));
+                    runs += 1;
+                }
+            }
+            t0.elapsed().as_secs_f64() * 1e6 / runs as f64
+        })
+        .collect();
+    times.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    (times[reps / 2] - copy_us).max(0.0)
+}
+
+/// Single-thread decode latency for one `(s, p)` point (used by `scripts/eg_curves.py`):
+/// mean µs per block for `EgCyclic` and both bracketing BCH codes, each on its own noisy pool.
+fn run_latency_point(s: u32, p: f64) {
+    let eg = EgCyclic::new(s).unwrap();
+    let (bch_hi, bch_lo) = bch_bracket(&eg);
+    let (w, mw, n) = (eg.words_len(), eg.message_words_len(), eg.codeword_len());
+    let thresh = if p <= 0.0 {
+        0
+    } else {
+        (p * (u64::MAX as f64)) as u64
+    };
+    let mut rng = 0x1A7E_0000_0000_0001u64 ^ ((s as u64) << 40) ^ (p.to_bits() >> 12);
+    let pool_len = 4096usize;
+
+    let mut eg_pool = vec![[0u64; MAX_WORDS]; pool_len];
+    let mut msg_w = [0u64; MAX_WORDS];
+    for slot in eg_pool.iter_mut() {
+        for m in msg_w[..mw].iter_mut() {
+            *m = xorshift(&mut rng);
+        }
+        eg.encode_packed(&msg_w[..mw], &mut slot[..w]).unwrap();
+        let mut e = [0u64; MAX_WORDS];
+        noise_words(n, w, thresh, &mut rng, &mut e);
+        for i in 0..w {
+            slot[i] ^= e[i];
+        }
+    }
+    let eg_us = median_us(&eg_pool, 7, |x| {
+        black_box(eg.decode_packed(&mut x[..w]).unwrap());
+    });
+
+    let mut bch_us = [0.0f64; 2];
+    for (slot, bch) in bch_us.iter_mut().zip([&bch_hi, &bch_lo]) {
+        let pool = make_bch_pool(bch, pool_len, thresh, &mut rng);
+        let mut syn = vec![0u16; 2 * bch.t + 2];
+        let mut cp = vec![0u16; 2 * bch.t + 4];
+        let mut bp = vec![0u16; 2 * bch.t + 4];
+        let mut tp = vec![0u16; 2 * bch.t + 4];
+        *slot = median_us(&pool, 7, |x| {
+            black_box(bch.decode_words(x, &mut syn, &mut cp, &mut bp, &mut tp));
+        });
+    }
+    println!(
+        "latency s={} n={} p={:.6} eg_us={:.4} bch_hi_us={:.4} bch_lo_us={:.4} t_hi={} t_lo={}",
+        s, n, p, eg_us, bch_us[0], bch_us[1], bch_hi.t, bch_lo.t
+    );
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     if args.len() >= 2 && args[1] == "point" {
@@ -666,6 +759,16 @@ fn main() {
         run_wer_point(s, p, target_errors, max_frames);
         return;
     }
+    if args.len() >= 2 && args[1] == "latency" {
+        if args.len() != 4 {
+            eprintln!("usage: eg_cyclic_bench latency <s> <p>");
+            std::process::exit(2);
+        }
+        let s: u32 = args[2].parse().expect("s");
+        let p: f64 = args[3].parse().expect("p");
+        run_latency_point(s, p);
+        return;
+    }
 
     let mut rng = 0xCAFE_BABE_1234_5678u64;
     let configs: &[(u32, &[f64], usize)] = &[
@@ -676,13 +779,7 @@ fn main() {
 
     for &(s, ps, frames) in configs {
         let eg = EgCyclic::new(s).unwrap();
-        let m = 2 * s;
-        let t_hi = (1..400)
-            .take_while(|&t| ScalarBch::new(m, t).k >= eg.message_len())
-            .last()
-            .unwrap_or(1);
-        let bch_hi = ScalarBch::new(m, t_hi);
-        let bch_lo = ScalarBch::new(m, t_hi + 1);
+        let (bch_hi, bch_lo) = bch_bracket(&eg);
         sanity_check_bch(&bch_lo, &mut rng);
         println!(
             "\n=== EG(2, 2^{}) : n = {}, k = {} ({:.1}%), q = {} shifts ({} B), t_1step = {}, flip_cap = {} ===",

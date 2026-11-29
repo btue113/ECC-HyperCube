@@ -4,13 +4,20 @@
     # 1. Measure (slow: about an hour on an 8-core laptop). Needs the `wer` example and AFF3CT.
     cargo build --release --example wer
     python3 scripts/wer_curves.py measure --aff3ct /path/to/aff3ct/build/bin/aff3ct
-    # 2. Plot docs/wer/*.svg from docs/wer/wer.csv (needs matplotlib)
-    python3 scripts/wer_curves.py plot
+    # 2. Single-thread decode latency at every measured point -> docs/wer/latency.csv (~15 min)
+    python3 scripts/wer_curves.py measure-latency --aff3ct /path/to/aff3ct/build/bin/aff3ct
+    # 3. Chart both CSVs (interactive HTML + static SVG previews): see scripts/charts.py
+    python3 scripts/charts.py
 
 Every point is BPSK/AWGN with Eb/N0 on the payload rate k/n, run to 100 word errors or the
 word cap, 8 threads. ecc-hypercube points come from `examples/wer.rs`; polar points from
 AFF3CT v3.0.2 with the 5G construction and the same payload k plus an 11-bit CRC, as in the
-README tables. A series stops once a point falls below WER 1e-4.
+README tables. A series stops once a point falls below WER 1e-4. Ag3 (512, 223) sits in the
+n = 512 panel with its own k and a finer Eb/N0 grid.
+
+Latency is timed on one thread at every (panel, series, Eb/N0) point in wer.csv: the mean decode
+time per word over about 2 s of decoding (ours: `WER_THREADS=1 examples/wer`; polar: AFF3CT
+`-t 1 --sim-stats`, the `decode_siho` average, i.e. pure decode).
 """
 import argparse
 import csv
@@ -23,6 +30,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 OUT_DIR = os.path.join(ROOT, "docs", "wer")
 CSV_PATH = os.path.join(OUT_DIR, "wer.csv")
+LAT_CSV_PATH = os.path.join(OUT_DIR, "latency.csv")
+LAT_BUDGET_US = 2e6  # about 2 s of decode time per point
 
 # Panels: (title, n, k, Eb/N0 grid, series). Series: (label, kind, args).
 PANELS = [
@@ -42,6 +51,7 @@ PANELS = [
         ("RM ensemble 32×8", "rm", (4, 9, 32, 8)),
         ("RM ensemble 16×4", "rm", (4, 9, 16, 4)),
         ("GLDPC (512, 257)", "gldpc", (512, "1/2")),
+        ("Ag3 (512, 223)", "ag3", (), {"k": 223, "grid": [1.5, 1.75, 2.0, 2.25, 2.5, 2.75]}),
         ("Polar SCL8 + CRC-11", "polar", ("SCL", 8)),
         ("Polar ASCL128 + CRC-11", "polar", ("ASCL", 128)),
     ]),
@@ -52,45 +62,29 @@ PANELS = [
     ]),
 ]
 
-# Fixed colour per decoder family across every panel (validated categorical palette).
-STYLE = {
-    "RM ensemble 32×8": ("#2a78d6", "-", "o"),
-    "RM ensemble 8×4": ("#1baf7a", "-", "s"),
-    "RM ensemble 16×4": ("#1baf7a", "-", "s"),
-    "GLDPC": ("#6250d6", "-", "D"),
-    "Polar SCL8 + CRC-11": ("#eb6834", "--", "^"),
-    "Polar ASCL128 + CRC-11": ("#e87ba4", "--", "v"),
-}
 STOP_BELOW = 1e-4
 
 
-# One legend entry per decoder family, shared by all panels.
-FAMILY = {
-    "RM ensemble 32×8": "RM ensemble 32×8",
-    "RM ensemble 8×4": "RM ensemble, fast (8×4; 16×4 at n = 512)",
-    "RM ensemble 16×4": "RM ensemble, fast (8×4; 16×4 at n = 512)",
-    "Polar SCL8 + CRC-11": "Polar SCL8 + CRC-11 (AFF3CT)",
-    "Polar ASCL128 + CRC-11": "Polar ASCL128 + CRC-11 (AFF3CT)",
-}
+def ours_cmd(kind, args, db, wer_bin):
+    if kind == "rm":
+        r, m, copies, lst = args
+        return [wer_bin, "rm", str(r), str(m), str(copies), str(lst), f"{db}"]
+    if kind == "ag3":
+        return [wer_bin, "ag3", f"{db}"]
+    n, rate = args
+    return [wer_bin, "gldpc", str(n), rate, f"{db}"]
 
 
-def style_for(label):
-    return STYLE["GLDPC"] if label.startswith("GLDPC") else STYLE[label]
-
-
-def family(label):
-    return "Hypercube GLDPC (k = 257 at n = 512)" if label.startswith("GLDPC") else FAMILY[label]
+def series_opts(entry, grid, k):
+    """(label, kind, args[, opts]) -> label, kind, args, Eb/N0 grid, payload k."""
+    label, kind, sargs, *rest = entry
+    opts = rest[0] if rest else {}
+    return label, kind, sargs, opts.get("grid", grid), opts.get("k", k)
 
 
 def run_ours(kind, args, db, wer_bin):
-    if kind == "rm":
-        r, m, copies, lst = args
-        cmd = [wer_bin, "rm", str(r), str(m), str(copies), str(lst), f"{db}"]
-    else:
-        n, rate = args
-        cmd = [wer_bin, "gldpc", str(n), rate, f"{db}"]
-    out = subprocess.run(cmd, capture_output=True, text=True, check=True).stdout
-    m = re.search(r"errors\s+(\d+)\s*/\s*(\d+) words", out)
+    out = subprocess.run(ours_cmd(kind, args, db, wer_bin), capture_output=True, text=True, check=True).stdout
+    m = re.search(r"errors\s+(\d+)[^/]*/\s*(\d+) words", out)
     return int(m.group(1)), int(m.group(2))
 
 
@@ -109,21 +103,82 @@ def run_polar(n, k, args, db, aff3ct):
     raise RuntimeError("could not parse AFF3CT output:\n" + out[-1500:])
 
 
+def time_ours(kind, sargs, db, wer_bin):
+    """Single-thread mean decode µs per word; sizes the run from a short probe."""
+    def run(words):
+        cmd = ours_cmd(kind, sargs, db, wer_bin) + [str(words), str(10**12)]
+        env = dict(os.environ, WER_THREADS="1")
+        out = subprocess.run(cmd, capture_output=True, text=True, check=True, env=env).stdout
+        return float(re.search(r"([\d.]+) µs/word/thread", out).group(1))
+
+    probe = run(100)
+    words = int(min(20000, max(300, LAT_BUDGET_US / max(probe, 1e-3))))
+    return run(words), words
+
+
+def time_polar(n, k, sargs, db, aff3ct):
+    """AFF3CT single-thread pure decode time (`decode_siho` average, µs per frame)."""
+    dec, lst = sargs
+    frames = 20000
+    cmd = [aff3ct, "-C", "POLAR", "-N", str(n), "-K", str(k + 11), "--enc-fb-gen-method", "5G",
+           "--crc-type", "11-5G", "-D", dec, "-L", str(lst), "-m", f"{db}", "-M", f"{db}",
+           "-e", str(10**9), "-n", str(frames), "-t", "1", "--ter-freq", "0", "--sim-stats"]
+    out = subprocess.run(cmd, capture_output=True, text=True).stdout
+    for line in out.splitlines():
+        if "decode_siho" in line:
+            cols = [c.strip() for c in line.replace("||", "|").split("|")]
+            # ... | AVERAGE Mb/s | MIN | MAX | AVERAGE us | MIN us | MAX us
+            return float(cols[-3]), frames
+    raise RuntimeError("no decode_siho row in AFF3CT output:\n" + out[-1500:])
+
+
+def measure_latency(args):
+    points = [(r["panel"], r["series"], float(r["ebn0"])) for r in csv.DictReader(open(CSV_PATH))]
+    done = set()
+    if os.path.exists(LAT_CSV_PATH):
+        for row in csv.DictReader(open(LAT_CSV_PATH)):
+            done.add((row["panel"], row["series"], float(row["ebn0"])))
+    new = not os.path.exists(LAT_CSV_PATH)
+    meta = {}
+    for t, n, k, grid, ser in PANELS:
+        for entry in ser:
+            lab, kind, sargs, _, kk = series_opts(entry, grid, k)
+            meta[(t, lab)] = (n, kk, kind, sargs)
+    with open(LAT_CSV_PATH, "a", newline="") as fh:
+        w = csv.writer(fh)
+        if new:
+            w.writerow(["panel", "series", "n", "k", "ebn0", "words", "us"])
+        for title, label, db in points:
+            if (title, label, db) in done:
+                continue
+            n, k, kind, sargs = meta[(title, label)]
+            if kind == "polar":
+                us, words = time_polar(n, k, sargs, db, args.aff3ct)
+            else:
+                us, words = time_ours(kind, sargs, db, args.wer)
+            w.writerow([title, label, n, k, db, words, f"{us:.3f}"])
+            fh.flush()
+            print(f"{title:<12} {label:<24} {db:5.2f} dB  {us:10.2f} µs  ({words} words, 1 thread)", flush=True)
+
+
 def measure(args):
     os.makedirs(OUT_DIR, exist_ok=True)
-    done = set()
+    done = {}  # (panel, series, Eb/N0) -> WER already measured
     if os.path.exists(CSV_PATH):
         for row in csv.DictReader(open(CSV_PATH)):
-            done.add((row["panel"], row["series"], float(row["ebn0"])))
+            done[(row["panel"], row["series"], float(row["ebn0"]))] = float(row["wer"])
     new = not os.path.exists(CSV_PATH)
     with open(CSV_PATH, "a", newline="") as fh:
         w = csv.writer(fh)
         if new:
             w.writerow(["panel", "series", "n", "k", "ebn0", "errors", "words", "wer"])
-        for title, n, k, grid, series in PANELS:
-            for label, kind, sargs in series:
+        for title, n, k0, grid0, series in PANELS:
+            for entry in series:
+                label, kind, sargs, grid, k = series_opts(entry, grid0, k0)
                 for db in grid:
                     if (title, label, db) in done:
+                        if done[(title, label, db)] < STOP_BELOW:  # resume: this series already stopped here
+                            break
                         continue
                     if kind == "polar":
                         errs, words = run_polar(n, k, sargs, db, args.aff3ct)
@@ -137,70 +192,17 @@ def measure(args):
                         break
 
 
-def plot(args):
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    rows = list(csv.DictReader(open(CSV_PATH)))
-    ink, muted, grid_c = "#0b0b0b", "#52514e", "#e2e1dc"
-    plt.rcParams.update({
-        "font.family": "sans-serif", "font.size": 10, "axes.edgecolor": muted, "axes.labelcolor": ink,
-        "xtick.color": muted, "ytick.color": muted, "svg.fonttype": "none", "mathtext.fontset": "dejavusans",
-    })
-    fig, axes = plt.subplots(2, 2, figsize=(10, 7.0), sharey=True)
-    handles = {}
-    for ax, (title, n, k, grid, series) in zip(axes.flat, PANELS):
-        xs = []
-        for label, _, _ in series:
-            pts = sorted((float(r["ebn0"]), int(r["errors"]), int(r["words"]))
-                         for r in rows if r["panel"] == title and r["series"] == label)
-            pts = [(x, e / w) for x, e, w in pts if e > 0]
-            if not pts:
-                continue
-            xs += [p[0] for p in pts]
-            color, ls, marker = style_for(label)
-            (line,) = ax.plot([p[0] for p in pts], [p[1] for p in pts], ls=ls, color=color, lw=2,
-                              marker=marker, ms=6, mec="white", mew=1.2)
-            handles.setdefault(family(label), line)
-        ax.set_yscale("log")
-        ax.set_ylim(1e-5, 1)
-        step = min(b - a for a, b in zip(grid, grid[1:]))
-        ax.set_xlim(min(xs) - step / 4, max(xs) + step / 4)
-        ax.set_title(f"n, k = {title}", loc="left", fontsize=11, color=ink, fontweight="bold")
-        ax.grid(True, which="major", color=grid_c, lw=0.8)
-        ax.grid(True, which="minor", axis="y", color=grid_c, lw=0.4, alpha=0.6)
-        ax.axhline(1e-4, color=muted, lw=0.8, ls=":")
-        for side in ("top", "right"):
-            ax.spines[side].set_visible(False)
-    for ax in axes[1]:
-        ax.set_xlabel("Eb/N0 (dB)")
-    for ax in axes[:, 0]:
-        ax.set_ylabel("Word error rate")
-    fig.suptitle("ecc-hypercube vs. 5G polar codes, BPSK/AWGN", x=0.065, y=0.985, ha="left",
-                 fontsize=13, color=ink, fontweight="bold")
-    fig.text(0.065, 0.945, "Solid: ecc-hypercube. Dashed: polar with the same payload k plus CRC-11. "
-             "Dotted line: WER 1e-4, where the README tables compare.", fontsize=9, color=muted)
-    order = [f for f in ["RM ensemble 32×8", "RM ensemble, fast (8×4; 16×4 at n = 512)",
-                         "Hypercube GLDPC (k = 257 at n = 512)", "Polar SCL8 + CRC-11 (AFF3CT)",
-                         "Polar ASCL128 + CRC-11 (AFF3CT)"] if f in handles]
-    fig.legend([handles[f] for f in order], order, loc="upper left", bbox_to_anchor=(0.058, 0.93),
-               ncol=3, frameon=False, fontsize=9, handlelength=2.6, columnspacing=1.6)
-    fig.tight_layout(rect=(0, 0, 1, 0.885))
-    path = os.path.join(OUT_DIR, "wer_curves.svg")
-    fig.savefig(path, format="svg", facecolor="white")
-    print(f"wrote {path}")
-
-
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
     m = sub.add_parser("measure")
     m.add_argument("--wer", default=os.path.join(ROOT, "target", "release", "examples", "wer"))
     m.add_argument("--aff3ct", required=True)
-    sub.add_parser("plot")
+    lm = sub.add_parser("measure-latency")
+    lm.add_argument("--wer", default=os.path.join(ROOT, "target", "release", "examples", "wer"))
+    lm.add_argument("--aff3ct", required=True)
     args = p.parse_args()
-    measure(args) if args.cmd == "measure" else plot(args)
+    {"measure": measure, "measure-latency": measure_latency}[args.cmd](args)
 
 
 if __name__ == "__main__":

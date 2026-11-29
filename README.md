@@ -32,58 +32,19 @@ Every stage stays in the crate (including the bit-for-bit 2013 decoder) so you c
 | **3. Cyclic affine lines (1966 / 2001)** | Tilt checks into affine lines on `GF(2^s)^2` (`EG(2, 2^s)`): equal votes per corner, one cyclic orbit (64–256 B), single-block bit-slicing + peeling | [`src/eg_cyclic.rs`](src/eg_cyclic.rs) |
 | **4. Soft list decoding (2006)** | Run the same cube-halving butterfly on soft confidences (LLRs), with an `RM(1, d)` FWHT base case | [`src/list_decoder.rs`](src/list_decoder.rs) |
 | **5. Ensemble + ML proof (1991 / 2021)** | Tilt and relabel the cube's corners (`GA(m, 2)`) to decode from multiple angles; the smallest subcube (`d_min`) certifies ML | `ReedMuller::decode_soft_ensemble_checked` |
-| **6. Hypercube GLDPC (1976 / 1981)** | Scale to `n = 256–2048` by grouping the bits into small 4- and 5-cubes two different ways (the second through a fixed pseudo-random interleaver) and passing FWHT APPs between the two | [`src/gldpc.rs`](src/gldpc.rs) |
+| **6. Hypercube GLDPC (1976 / 1981)** | Scale to `n = 256–2048` by grouping the bits into small 4- and 5-cubes two different ways (the second through a fixed field-inversion interleaver over `GF(16)` / `GF(32)`) and passing FWHT APPs between the two | [`src/gldpc.rs`](src/gldpc.rs) |
 
-The visual walkthroughs live in the [5-part blog series](#history) (Parts 1–2 published, Parts 3–5 coming).
-
-## Results vs. 5G-construction polar codes in AFF3CT
-
-![Word error rate vs. Eb/N0 for the RM ensemble, Hypercube GLDPC and 5G polar SCL8 / ASCL128 at n = 128, 256, 512 and 1024](docs/wer/wer_curves.svg)
-
-*Same setup as the tables below. Data: [`docs/wer/wer.csv`](docs/wer/wer.csv); regenerate with `scripts/wer_curves.py`.*
-
-### Quick guide: which decoder to pick
-
-| Block length | Use | WER vs. `SCL8` | Speed vs. software `SCL8` | Error detection |
-| :--- | :--- | :--- | :--- | :--- |
-| **`n ≤ 256`** | **RM Ensemble** (`8×4` / `32×8`) | **−0.16 to −0.59 dB** (`8×4`) / **−0.49 to −0.61 dB** (`32×8`) vs. `CRC-11` | `2.3×` faster to `1.5×` slower (`8×4`) / `2.2–3.9×` slower (`32×8`) | None |
-| **`n = 512`** | **RM Ensemble** *(best WER)* | **−0.31 to −0.32 dB** vs. `CRC-11` (`−0.14` to `−0.15` vs. `ASCL128`) | `8.5–17×` slower | None |
-| **`n = 512`** | **Hypercube GLDPC** *(speed/detection)* | **−0.03 to −0.13 dB** vs. `CRC-24`; `+0.15` to `+0.27 dB` vs. `CRC-11` | **4–5× faster** | Built-in |
-| **`n ≥ 1024`** | **Hypercube GLDPC** | `+0.03` to `+0.12 dB` vs. `CRC-11` | **2.6–3.4× faster** (`10–15×` vs. `SCL32`) | Built-in |
-
-### Head-to-head at WER = 10⁻⁴
-
-*BPSK/AWGN, random codewords, `Eb/N0` on payload rate `k/n`, 8 threads on an Apple M3 Pro (mixed P/E cores). Polar baselines: [AFF3CT](https://aff3ct.github.io/) v3.0.2 (`--enc-fb-gen-method 5G`, `--sim-stats` `decode_siho` pure decode only; CRC-24 appended, not distributed). Negative dB = `ecc-hypercube` better. Each point has about 100 word errors, so dB values are good to about ±0.05. `†` = extrapolated `0.2–0.3 dB`.*
-
-#### RM Automorphism Ensemble
-
-| Code | Setting | `Eb/N0` | vs. `SCL8` (`CRC-11`) | Pure decode | vs. software `SCL8` |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| `(128, 64)` | `8×4` | **3.50 dB** | **−0.59 dB** | 5.1 µs | `2.3×` faster (`11.5 µs`) |
-| `(256, 93)` | `32×8` | **2.49 dB** | **−0.61 dB** | 75 µs | `3.9×` slower (`19.4 µs`) |
-| `(256, 163)` | `32×8` | **3.32 dB** | **−0.49 dB** | 46 µs | `2.2×` slower (`20.7 µs`) |
-| `(512, 256)` | `32×8` | **2.48 dB** | **−0.31 dB** | 650 µs | `17×` slower (`37.2 µs`) |
-| `(1024, 386)` | `32×8` | 2.71 dB | `+0.59 dB` | ≈2,460 µs | `39×` slower (`63 µs`) |
-
-#### Hypercube GLDPC (`RM(2, 4)` / `RM(3, 5)`, exact component APP via Hartmann–Rudolph FWHT, `f32`, 50 iters)
-
-| Code | `Eb/N0` | vs. `SCL8` (`CRC-24`) | vs. `SCL8` (`CRC-11`) | Pure decode | vs. software `SCL8` |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| `(256, 97)` | **3.49 dB** | **−0.23 dB†** | — | **2.8 µs** | **7.3× faster** (`20.4 µs`) |
-| `(512, 193)` | **2.79 dB** | **−0.03 dB** | `+0.27 dB` | **8.9 µs** | **4.2× faster** (`37 µs`) |
-| `(512, 257)` | **2.95 dB** | **−0.13 dB** | `+0.15 dB` | **7.1 µs** | **5.2× faster** (`37 µs`) |
-| `(1024, 385)` | **2.28 dB** | — | `+0.12 dB` | **24 µs** | **2.6× faster** (`62 µs`) |
-| `(1024, 513)` | **2.46 dB** | — | `+0.03 dB` | **20 µs** | **3.4× faster** (`68 µs`) |
-
-- **`n = 2048` (outside 5G tables; AFF3CT uses per-SNR Gaussian approximation):** GLDPC `(2048, 1025)` hits WER `10⁻⁴` at **2.09 dB** (`52 µs`) — within **0.05 dB** of `ASCL128` (`2.04 dB`, `9.6 µs`, `5.4×` faster) and **11× faster** than `SCL32` (`1.99 dB`, `597 µs`).
-- **Worst-case latency (GLDPC):** all 50 iterations average **0.33 ms** at `n = 1024` (~3–4× below `ASCL128`'s full `L = 128` fallback, estimated by scaling `SCL32` to `1.1–1.2 ms`).
-- **Where AFF3CT still wins:** `ASCL128` finishes most frames in a cheap first pass, making its *average* pure decode **3–7× faster** than GLDPC (`1.0–4.1 µs` at `n ≤ 1024`) and **0.05–0.60 dB** better on WER (`10⁻⁴`). AFF3CT's software `SCL8` is not its fastest path and hardware `SCL8` is far faster. The RM ensemble has no built-in error detection and a long worst-case tail when uncertified.
+The visual walkthroughs live in the [blog series](#history) *Error correction on the hypercube* (Parts 1–2 published, more coming).
 
 ## Hard-decision results: `EgCyclic` vs. equal-rate BCH
 
-![Word error rate vs. bit flip rate for EgCyclic and bracketing equal-rate BCH codes at n = 255, 1023 and 4095](docs/wer/eg_wer_curves.svg)
+[![Word error rate vs. bit flip rate for EgCyclic and bracketing equal-rate BCH codes at n = 255, 1023 and 4095, with the finite-length limit](docs/wer/eg_wer_curves.svg)](https://btue113.github.io/ECC-HyperCube/wer/eg_wer_curves.html)
 
-*Binary symmetric channel (random flips), single-block decoding, one Apple M3 Pro core. Data: [`docs/wer/eg_wer.csv`](docs/wer/eg_wer.csv); regenerate with `scripts/eg_curves.py` (stdlib only, no matplotlib required). BCH WER is exact (`P(errors > t)`, independently cross-checked against AFF3CT's algebraic BCH decoder); scalar BCH throughput is measured against an in-file `lib/bch.c`-style decoder in `examples/eg_cyclic_bench.rs` (not the Linux kernel C source).*
+*[Interactive version](https://btue113.github.io/ECC-HyperCube/wer/eg_wer_curves.html) (hover for exact values, click the legend to hide a curve). Binary symmetric channel (random flips), single-block decoding, one Apple M3 Pro core. Dashed grey: the finite-length limit for `EgCyclic`'s `(n, k)` on the BSC (normal approximation, Polyanskiy, Poor & Verdú 2010). Data: [`docs/wer/eg_wer.csv`](docs/wer/eg_wer.csv); measure with `scripts/eg_curves.py`, chart with `scripts/charts.py`. BCH WER is exact (`P(errors > t)`, independently cross-checked against AFF3CT's algebraic BCH decoder); scalar BCH throughput is measured against an in-file `lib/bch.c`-style decoder in `examples/eg_cyclic_bench.rs` (not the Linux kernel C source).*
+
+[![Single-thread decode time per block vs. bit flip rate for EgCyclic and bracketing equal-rate BCH codes at n = 255, 1023 and 4095](docs/wer/eg_latency.svg)](https://btue113.github.io/ECC-HyperCube/wer/eg_latency.html)
+
+*[Interactive version](https://btue113.github.io/ECC-HyperCube/wer/eg_latency.html). Same flip rates as the WER plot, one thread: mean µs per block over a pool of 4,096 noisy blocks, median of 7 runs. Data: [`docs/wer/eg_latency.csv`](docs/wer/eg_latency.csv). `EgCyclic` is 1.8–6.9× faster than the faster of the two BCH codes wherever its WER is below `10⁻²`; at `n = 4095` its time climbs steeply past 1.25% flips, as more blocks fall through to sequential peeling, and at 1.5% (WER `1.3×10⁻¹`) it is level with BCH.*
 
 | Code (rate, shift table) | Flip rate | Equal-rate BCH WER (`t₁` / `t₂`) | **`EgCyclic` WER** | **1-blk `EgCyclic`** | 1-blk scalar BCH |
 | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -100,10 +61,73 @@ The visual walkthroughs live in the [5-part blog series](#history) (Parts 1–2 
 | | 1.00% | 1.2×10⁻³ / 7.8×10⁻⁴ | **3.2×10⁻⁵** *(16/500k)* | **208 Mbps** | 30 Mbps |
 | | 1.25% | 7.7×10⁻² / 5.9×10⁻² | **6.6×10⁻³** | **113 Mbps** | 24 Mbps |
 
-- **Speed & footprint:** Single-block `EgCyclic::decode_packed` allocates zero heap memory (even on hard blocks), uses 64–256 B of shift offsets, and runs **1.25–6.9× faster** than the in-file `lib/bch.c`-style scalar BCH decoder across every tested noise level (and **7–50× faster** than AFF3CT's algebraic BCH decoder: `0.33–0.90 µs` vs. `5.2–6.6 µs` at `n = 255`, `1.3–7.8 µs` vs. `45–55 µs` at `n = 1023`, `9.5–33 µs` vs. `494–578 µs` at `n = 4095`).
+- **Speed & footprint:** Single-block `EgCyclic::decode_packed` allocates zero heap memory (even on hard blocks), uses 64–256 B of shift offsets, and runs **1.25–6.9× faster** than the in-file `lib/bch.c`-style scalar BCH decoder at every noise level in the table (level with it only at `n = 4095` and 1.5% flips, WER `1.3×10⁻¹`; see the latency plot) (and **7–50× faster** than AFF3CT's algebraic BCH decoder: `0.33–0.90 µs` vs. `5.2–6.6 µs` at `n = 255`, `1.3–7.8 µs` vs. `45–55 µs` at `n = 1023`, `9.5–33 µs` vs. `494–578 µs` at `n = 4095`).
 - **Failure detection & tradeoffs:** At `n = 1023` and `4095`, the `< 1.25·q` flip cap left only **1 undetected wrong codeword out of 7,715 uncorrectable blocks** (~5.9M blocks decoded); all the others returned `converged = false` with the input unchanged. At `n = 255` (`d_min = 17`), ~25% of bad blocks land on a closer wrong codeword (`converged = true` guarantees a *valid* codeword, not necessarily the sent one past `t = q/2`). Native rates are fixed to `1 − (3/4)^s` (`68.6%`, `76.3%`, `82.2%`), and far below `10⁻⁶` WER BCH's larger minimum distance (23 vs. 17 at `n = 255`) is expected to win; that crossover is not measured.
 
-### Reproduce
+## Soft-decision results: vs. 5G-construction polar codes in AFF3CT
+
+[![Word error rate vs. Eb/N0 for the RM ensemble, Hypercube GLDPC, Ag3 and 5G polar SCL8 / ASCL128 at n = 128, 256, 512 and 1024, with the finite-length limit](docs/wer/wer_curves.svg)](https://btue113.github.io/ECC-HyperCube/wer/wer_curves.html)
+
+*[Interactive version](https://btue113.github.io/ECC-HyperCube/wer/wer_curves.html) (hover for exact values, click the legend to hide a curve). Same setup as the tables below. Dashed grey: the finite-length limit (normal approximation) for each panel's `(n, k)`; the n = 512 panel also shows `Ag3LineCode` `(512, 223)`, whose lower rate puts its own limit (dash-dot) about 0.2 dB further left. Data: [`docs/wer/wer.csv`](docs/wer/wer.csv); measure with `scripts/wer_curves.py`, chart with `scripts/charts.py`.*
+
+[![Single-thread decode time per word vs. Eb/N0 for the RM ensemble, Hypercube GLDPC, Ag3 and 5G polar SCL8 / ASCL128 at n = 128, 256, 512 and 1024](docs/wer/latency_curves.svg)](https://btue113.github.io/ECC-HyperCube/wer/latency_curves.html)
+
+*[Interactive version](https://btue113.github.io/ECC-HyperCube/wer/latency_curves.html). Same points as the WER plot, timed on one thread: mean pure-decode µs per word (polar: AFF3CT `decode_siho`). Data: [`docs/wer/latency.csv`](docs/wer/latency.csv). Single-thread times run 20–40% below the 8-thread tables below, which share mixed P/E cores. SCL8 costs the same at every Eb/N0; the RM ensemble, GLDPC and ASCL128 all speed up as the channel improves, because they stop early on easy words. ASCL128 has the lowest average except at the lowest Eb/N0, where its full `L = 128` fallback runs often; GLDPC beats SCL8 from 1.75 dB (`n = 1024`) and 2.0 dB (`n = 512`) up.*
+
+### Quick guide: which decoder to pick
+
+| Block length | Use | WER vs. `SCL8` | Speed vs. software `SCL8` | Error detection |
+| :--- | :--- | :--- | :--- | :--- |
+| **`n ≤ 256`** | **RM Ensemble** (`8×4` / `32×8`) | **−0.16 to −0.59 dB** (`8×4`) / **−0.49 to −0.61 dB** (`32×8`) vs. `CRC-11` | `2.3×` faster to `1.5×` slower (`8×4`) / `2.2–3.9×` slower (`32×8`) | None |
+| **`n = 512`** | **RM Ensemble** *(best WER)* | **−0.31 to −0.32 dB** vs. `CRC-11` (`−0.14` to `−0.15` vs. `ASCL128`) | `8.5–17×` slower | None |
+| **`n = 512`** | **Hypercube GLDPC** *(speed/detection)* | **−0.03 to −0.13 dB** vs. `CRC-24`; `+0.15` to `+0.27 dB` vs. `CRC-11` | **4–5× faster** | Built-in |
+| **`n ≥ 1024`** | **Hypercube GLDPC** | `+0.03` to `+0.12 dB` vs. `CRC-11` | **2.6–3.4× faster** (`10–15×` vs. `SCL32`) | Built-in |
+
+### Head-to-head at WER = 10⁻⁴
+
+*BPSK/AWGN, random codewords, `Eb/N0` on payload rate `k/n`, 8 threads on an Apple M3 Pro (mixed P/E cores). Polar baselines: [AFF3CT](https://aff3ct.github.io/) v3.0.2 (`--enc-fb-gen-method 5G`, `--sim-stats` `decode_siho` pure decode only; CRC-24 appended, not distributed). Negative dB = `ecc-hypercube` better. Each point has about 100 word errors, so dB values are good to about ±0.05. `†` = extrapolated `0.2–0.3 dB`. **Gap to bound** = distance from the normal approximation (Polyanskiy, Poor & Verdú, 2010) for BPSK/AWGN at the same `(n, k)` and WER `10⁻⁴`, the best any code of that size can roughly do ([`scripts/normal_approx.py`](scripts/normal_approx.py)).*
+
+#### RM Automorphism Ensemble
+
+| Code | Setting | `Eb/N0` | Gap to bound | vs. `SCL8` (`CRC-11`) | Pure decode | vs. software `SCL8` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `(128, 64)` | `8×4` | **3.50 dB** | 0.58 dB | **−0.59 dB** | 5.1 µs | `2.3×` faster (`11.5 µs`) |
+| `(256, 93)` | `32×8` | **2.49 dB** | 0.45 dB | **−0.61 dB** | 75 µs | `3.9×` slower (`19.4 µs`) |
+| `(256, 163)` | `32×8` | **3.32 dB** | 0.59 dB | **−0.49 dB** | 46 µs | `2.2×` slower (`20.7 µs`) |
+| `(512, 256)` | `32×8` | **2.48 dB** | 0.75 dB | **−0.31 dB** | 650 µs | `17×` slower (`37.2 µs`) |
+| `(1024, 386)` | `32×8` | 2.71 dB | 1.75 dB | `+0.59 dB` | ≈2,460 µs | `39×` slower (`63 µs`) |
+
+#### Hypercube GLDPC (`RM(2, 4)` / `RM(3, 5)`, exact component APP via Hartmann–Rudolph FWHT, `f32`, 50 iters)
+
+| Code | `Eb/N0` | Gap to bound | vs. `SCL8` (`CRC-24`) | vs. `SCL8` (`CRC-11`) | Pure decode | vs. software `SCL8` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| `(256, 97)` | **3.49 dB** | 1.44 dB | **−0.23 dB†** | — | **2.8 µs** | **7.3× faster** (`20.4 µs`) |
+| `(512, 193)` | **2.79 dB** | 1.35 dB | **−0.03 dB** | `+0.27 dB` | **8.9 µs** | **4.2× faster** (`37 µs`) |
+| `(512, 257)` | **2.95 dB** | 1.21 dB | **−0.13 dB** | `+0.15 dB` | **7.1 µs** | **5.2× faster** (`37 µs`) |
+| `(1024, 385)` | **2.28 dB** | 1.32 dB | — | `+0.12 dB` | **24 µs** | **2.6× faster** (`62 µs`) |
+| `(1024, 513)` | **2.46 dB** | 1.14 dB | — | `+0.03 dB` | **20 µs** | **3.4× faster** (`68 µs`) |
+
+- **`n = 2048` (outside 5G tables; AFF3CT uses per-SNR Gaussian approximation):** GLDPC `(2048, 1025)` hits WER `10⁻⁴` at **2.09 dB** (`52 µs`, 1.08 dB from the bound) — within **0.05 dB** of `ASCL128` (`2.04 dB`, `9.6 µs`, `5.4×` faster) and **11× faster** than `SCL32` (`1.99 dB`, `597 µs`).
+- **Distance to the bound:** the RM ensemble sits 0.45–0.75 dB from the normal approximation up to `n = 512`, but 1.75 dB at `(1024, 386)`, where the `32×8` ensemble falls well short. GLDPC sits 1.1–1.4 dB away, shrinking as `n` grows; the polar decoders at `n = 2048` are about 1.0 dB away. These gaps are the yardstick for the LDPC comparisons still to come.
+- **Worst-case latency (GLDPC):** all 50 iterations average **0.33 ms** at `n = 1024` (~3–4× below `ASCL128`'s full `L = 128` fallback, estimated by scaling `SCL32` to `1.1–1.2 ms`).
+- **Where AFF3CT still wins:** `ASCL128` finishes most frames in a cheap first pass, making its *average* pure decode **3–7× faster** than GLDPC (`1.0–4.1 µs` at `n ≤ 1024`) and **0.05–0.60 dB** better on WER (`10⁻⁴`). AFF3CT's software `SCL8` is not its fastest path and hardware `SCL8` is far faster. The RM ensemble has no built-in error detection and a long worst-case tail when uncertified.
+
+## Reproduce
+
+### Hard decision: `EgCyclic` vs. equal-rate BCH
+
+`examples/eg_cyclic_bench.rs` runs `EgCyclic` and an in-file `lib/bch.c`-style scalar BCH decoder
+over random bit flips; the measurement scripts need only the Python standard library (charts need `pip install plotly kaleido`).
+
+```sh
+git clone https://github.com/btue113/ECC-HyperCube && cd ECC-HyperCube
+cargo run --release --example eg_cyclic_bench    # table: WER and 1-block throughput per flip rate
+python3 scripts/eg_curves.py measure             # docs/wer/eg_wer.csv
+python3 scripts/eg_curves.py measure-latency     # docs/wer/eg_latency.csv, single-thread µs per block
+python3 scripts/charts.py                         # all four charts: docs/wer/*.html + *.svg
+```
+
+### Soft decision: RM ensemble and GLDPC vs. AFF3CT polar
 
 `examples/wer.rs` is a short, std-only Monte-Carlo loop over the public API: random message,
 `encode`, BPSK/AWGN, decode, compare. It prints WER and the decode call's time per word per thread.
@@ -112,7 +136,6 @@ Each table value is the Eb/N0 where log WER crosses `1e-4`, interpolated between
 **1. ecc-hypercube**
 
 ```sh
-git clone https://github.com/btue113/ECC-HyperCube && cd ECC-HyperCube
 cargo build --release --example wer
 W=target/release/examples/wer
 
@@ -131,15 +154,10 @@ $W gldpc 1024 3/8 2.125,2.25,2.375  # (1024,385)
 $W gldpc 1024 1/2 2.25,2.375,2.5    # (1024,513)
 $W gldpc 2048 1/2 2.0,2.125         # (2048,1025)
 
-# WER curve figures (docs/wer/):
-# Soft-decision vs. AFF3CT polar (needs matplotlib)
+# WER and latency data (docs/wer/), then charts (needs plotly + kaleido)
 python3 scripts/wer_curves.py measure --aff3ct /path/to/aff3ct
-python3 scripts/wer_curves.py plot
-
-# Hard-decision EG(2, 2^s) vs. equal-rate BCH (stdlib Python only)
-cargo run --release --example eg_cyclic_bench
-python3 scripts/eg_curves.py measure
-python3 scripts/eg_curves.py plot
+python3 scripts/wer_curves.py measure-latency --aff3ct /path/to/aff3ct   # single-thread µs per word
+python3 scripts/charts.py                                                 # all four charts: docs/wer/*.html + *.svg
 
 # GLDPC false alarms: decode pure noise and count claimed codewords
 $W gldpc-noise 512 3/8 1000000
@@ -347,12 +365,11 @@ That 2013 repository is kept exactly as it was, as the dated record of the origi
 longer maintained (its author lost access to that account), it is licensed GPL-2.0-or-later, and
 its code is the unpolished 2013 version. **Use this repository instead:** it is tested bit-for-bit against the 2013 program's output, adds fast SWAR voting, soft list decoding, automorphism-ensemble decoding, maximum-likelihood certificates, and Hypercube GLDPC decoding, and is licensed MIT OR Apache-2.0.
 
-The visual path from the 3-cube to Reed–Muller majority voting, the fast butterfly sweep, soft SCL decoding, and 5G polar codes is told in the 5-part blog series *Hamming codes on the hypercube*:
-- [Part 1: Catching a cheater with a cube (Hamming codes)](https://tuebui.com/intuitive-information/hamming-hypercube/)
-- [Part 2: Catching three cheaters with a tesseract (Reed–Muller codes)](https://tuebui.com/intuitive-information/hamming-hypercube-part-2/)
-- Part 3: Catching cheaters faster: three shortcuts on the hypercube (coming soon)
-- Part 4: When cheaters whisper: soft list decoding on the hypercube (coming soon)
-- Part 5: Seeing the cube from every angle: ensemble decoding on the hypercube (coming soon)
+The visual path from the 3-cube to Reed–Muller majority voting and the faster decoders in this crate is told in the blog series [*Error correction on the hypercube*](https://tuebui.com/series/error-correction-on-the-hypercube/), with new parts as they are written:
+- [Part 1: Hamming codes](https://tuebui.com/intuitive-information/error-correction-hypercube-part-1/)
+- [Part 2: Reed–Muller codes and majority voting](https://tuebui.com/intuitive-information/error-correction-hypercube-part-2/)
+
+It rewrites the original series *Hamming codes on the hypercube* ([part 1, 2013](https://tuebui.com/intuitive-information/hamming-hypercube/), [part 2](https://tuebui.com/intuitive-information/hamming-hypercube-part-2/)), which is kept as written.
 
 ## Questions
 
