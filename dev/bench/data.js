@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795771447799,
+  "lastUpdate": 1795940867753,
   "repoUrl": "https://github.com/btue113/ECC-HyperCube",
   "entries": {
     "ecc-hypercube decode time": [
@@ -2358,6 +2358,72 @@ window.BENCHMARK_DATA = {
             "unit": "us/word",
             "value": 22.273,
             "extra": "100.5% of baseline (raw 32.89 vs 32.72 us/word); 8 / 500 word errors; INTEL(R) XEON(R) PLATINUM 8573C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bomot113@gmail.com",
+            "name": "Tue Bui",
+            "username": "btue113"
+          },
+          "committer": {
+            "email": "bomot113@gmail.com",
+            "name": "Tue Bui",
+            "username": "btue113"
+          },
+          "distinct": true,
+          "id": "b12b2710298db4f2c2018945994b1daf32bc11f3",
+          "message": "Chart README results with Plotly and add finite-length limits\n\n- scripts/charts.py builds all four README charts from docs/wer/*.csv as\n  interactive pages (served from gh-pages under /wer/) and static SVG\n  previews. Every WER panel draws the normal-approximation limit for its\n  (n, k): BPSK/AWGN for soft decoding, BSC for EgCyclic.\n- scripts/wer_curves.py and scripts/eg_curves.py keep measurement only;\n  wer_curves.py measures Ag3 (512, 223) in the n = 512 panel and no\n  longer measures past a series' stopping point when resuming.\n- scripts/normal_approx.py: Eb/N0 needed at a target WER for (n, k).\n- examples/eg_cyclic_bench.rs: single-thread latency mode.\n- docs/wer: GLDPC re-measured with the new interleaver, Ag3 points,\n  single-thread latency data, regenerated charts.\n- README: charts link to their interactive pages; hard-decision section\n  before soft; latency charts; gap-to-bound column; GLDPC interleaver\n  description updated.",
+          "timestamp": "2026-11-29T00:18:14-08:00",
+          "tree_id": "707d086f563311147643d6ec04c068728d946bcd",
+          "url": "https://github.com/btue113/ECC-HyperCube/commit/b12b2710298db4f2c2018945994b1daf32bc11f3"
+        },
+        "date": 1795940867175,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "hard decode (255,163) 7 flips",
+            "value": 9.553,
+            "unit": "us/word",
+            "extra": "100.0% of baseline (raw 12.47 vs 12.47 us/word); 0 / 20000 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "hard decode (4095,2510) 31 flips",
+            "value": 598.592,
+            "unit": "us/word",
+            "extra": "100.1% of baseline (raw 855.97 vs 855.64 us/word); 0 / 500 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(3,7) (128,64) SCL-8 3.0 dB",
+            "value": 15.656,
+            "unit": "us/word",
+            "extra": "96.9% of baseline (raw 20.67 vs 21.34 us/word); 25 / 4000 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(3,7) (128,64) ensemble 8x8 3.0 dB",
+            "value": 9.906,
+            "unit": "us/word",
+            "extra": "97.5% of baseline (raw 13.05 vs 13.43 us/word); 1 / 4000 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(4,8) (256,163) ensemble 8x8 3.5 dB",
+            "value": 31.028,
+            "unit": "us/word",
+            "extra": "96.4% of baseline (raw 40.96 vs 42.42 us/word); 0 / 2000 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(4,9) (512,256) ensemble 4x16 3.0 dB",
+            "value": 194.6,
+            "unit": "us/word",
+            "extra": "100.5% of baseline (raw 256.72 vs 256.01 us/word); 1 / 500 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "GLDPC (1024,513) 2.0 dB",
+            "value": 20.671,
+            "unit": "us/word",
+            "extra": "93.3% of baseline (raw 30.71 vs 32.55 us/word); 6 / 500 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
           }
         ]
       }
