@@ -131,6 +131,8 @@ Nine bundles of parallel 8-point lines on the `8 × 8 × 8` cube over `GF(8)`: e
 
 ## Reproduce
 
+The rules behind these measurements (threads, error counts, timing, warm-up) and the external tools with their licences, including how the GPL-licensed Linux `lib/bch.c` is used without entering the repository, are in [CONTRIBUTING.md](CONTRIBUTING.md#testing-and-benchmarking).
+
 ### Hard decision: `EgCyclic` vs. equal-rate BCH
 
 `examples/eg_cyclic_bench.rs` runs `EgCyclic` and an in-file `lib/bch.c`-style scalar BCH decoder
