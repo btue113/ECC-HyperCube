@@ -152,7 +152,11 @@ def soft_wer():
                        [f"WER {e / w:.2e}  ({e:,} / {w:,} words)" for _, e, w, _, _ in pts], seen,
                        "Eb/N0 %{x:.2f} dB")
         xs = [0.75 + j * 0.025 for j in range(160)]
+        drawn = []
         for (n, k) in sorted(limits, key=lambda nk: -nk[1]):
+            if any(abs(k - kd) <= 2 for kd in drawn):  # e.g. GLDPC (512, 257) next to (512, 256): same curve
+                continue
+            drawn.append(k)
             add_limit(fig, r, c, f"({n}, {k})", xs, [awgn_limit(n, k, x) for x in xs], seen,
                       dash="longdash" if k != 223 else "dashdot")
         ref_line(fig, r, c)
@@ -246,7 +250,7 @@ def main():
               "Word error rate", True), "eg_wer_curves")
     save(hard("us", "Decode time: EgCyclic vs. equal-rate BCH, one thread",
               "Mean µs per block on one Apple M3 Pro core, same flip rates as the WER chart. "
-              "BCH: in-file lib/bch.c-style scalar decoder.",
+              "BCH: the Linux kernel's lib/bch.c (v6.12), shortened to whole data bytes.",
               "Decode time per block (µs)", False), "eg_latency")
 
 

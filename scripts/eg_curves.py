@@ -6,7 +6,9 @@
     python3 scripts/eg_curves.py measure
     # 2. Measure docs/wer/eg_latency.csv: single-thread decode µs per block (~1 min)
     python3 scripts/eg_curves.py measure-latency
-    # 3. Chart both CSVs (interactive HTML + static SVG previews): see scripts/charts.py
+    # 3. Replace the BCH timings with the Linux kernel's lib/bch.c (downloaded at run time, ~1 min)
+    python3 scripts/eg_curves.py linux-bch-latency
+    # 4. Chart both CSVs (interactive HTML + static SVG previews): see scripts/charts.py
     python3 scripts/charts.py
 
 Each EG point runs multi-threaded `EgCyclic::decode_packed` over BSC random bit flips until
@@ -16,7 +18,8 @@ AFF3CT's algebraic BCH decoder).
 
 Latency is measured on one thread: for each point, a pool of 4,096 noisy blocks per code is
 decoded repeatedly and the median of 7 runs of the mean µs per block is kept (buffer copy
-subtracted). BCH latency uses the in-file `lib/bch.c`-style scalar decoder in the bench.
+subtracted). `measure-latency` times BCH with the in-file `lib/bch.c`-style scalar decoder in the bench;
+`linux-bch-latency` then replaces those rows with the Linux kernel's own lib/bch.c, the published numbers.
 """
 import argparse
 import csv
@@ -186,6 +189,40 @@ def measure_latency(args):
     print(f"wrote {LAT_CSV_PATH} ({len(rows)} rows)")
 
 
+def linux_bch_latency(_args):
+    """Replace the BCH rows of eg_latency.csv with the Linux kernel's lib/bch.c decoder.
+
+    Runs scripts/linux_bch/run.sh (downloads lib/bch.c into a temp dir; see that script) and keeps
+    the EgCyclic rows. lib/bch.c works on whole data bytes, so each BCH code is shortened slightly,
+    e.g. (252, 176) for t = 10 at n = 255; the rows record the shortened (n, k).
+    """
+    out = subprocess.run([os.path.join(HERE, "linux_bch", "run.sh")], capture_output=True, text=True,
+                         check=True).stdout
+    timed = {}
+    for line in out.splitlines():
+        m = re.search(r"BCH\(m=(\d+),t=(\d+)\) shortened \((\d+),(\d+)\) p=([\d.]+)% \| ([\d.]+) us/block", line)
+        if m:
+            mm, t, n, k, p, us = m.groups()
+            timed[(int(t), round(float(p), 4))] = (int(n), int(k), float(us))
+    with open(LAT_CSV_PATH, encoding="utf-8", newline="") as fh:
+        rows = list(csv.reader(fh))
+    header, body = rows[0], rows[1:]
+    t_of = {}
+    for title, s_, n, k, t_hi, k_hi, t_lo, k_lo, *_ in PANELS:
+        t_of[(title, "BCH_hi")], t_of[(title, "BCH_lo")] = t_hi, t_lo
+    new = []
+    for r in body:
+        if r[1] in ("BCH_hi", "BCH_lo"):
+            n, k, us = timed[(t_of[(r[0], r[1])], round(float(r[4]), 4))]
+            r = [r[0], r[1], n, k, r[4], f"{us:.4f}"]
+        new.append(r)
+    with open(LAT_CSV_PATH, "w", newline="", encoding="utf-8") as fh:
+        w = csv.writer(fh)
+        w.writerow(header)
+        w.writerows(new)
+    print(f"wrote {LAT_CSV_PATH}: BCH rows now Linux lib/bch.c ({len(timed)} points)")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -200,8 +237,9 @@ def main():
         "--bench",
         default=os.path.join(ROOT, "target", "release", "examples", "eg_cyclic_bench"),
     )
+    sub.add_parser("linux-bch-latency")
     args = p.parse_args()
-    {"measure": measure, "measure-latency": measure_latency}[args.cmd](args)
+    {"measure": measure, "measure-latency": measure_latency, "linux-bch-latency": linux_bch_latency}[args.cmd](args)
 
 
 if __name__ == "__main__":
