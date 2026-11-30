@@ -28,7 +28,7 @@ cargo clippy --lib --bins --tests
 
 ## Testing and benchmarking
 
-Every number in the README comes from a script in this repository and a CSV in `docs/wer/`. The exact commands are in the README's [Reproduce](README.md#reproduce) section; this section explains the process and its rules.
+Every number in the README and in [`docs/RESULTS.md`](docs/RESULTS.md) comes from a script in this repository and a CSV in `docs/wer/`. The exact commands are in the [Reproduce](docs/RESULTS.md#reproduce) section of the results page; this section explains the process and its rules.
 
 ### 1. Correctness: `cargo test --release`
 
@@ -61,7 +61,7 @@ Nothing below is needed for `cargo test` or to use the crate. The repository its
 
 | Tool | Used for | Licence | How it is used |
 | :--- | :--- | :--- | :--- |
-| [AFF3CT](https://github.com/aff3ct/aff3ct) v3.0.2 | Polar baselines; LDPC and BCH decoders on our codes | MIT | Built separately (README, Reproduce); path passed to the scripts |
+| [AFF3CT](https://github.com/aff3ct/aff3ct) v3.0.2 | Polar baselines; LDPC and BCH decoders on our codes | MIT | Built separately ([Reproduce](docs/RESULTS.md#reproduce)); path passed to the scripts |
 | Linux kernel `lib/bch.c` (v6.12) | BCH decode-time baseline | **GPL-2.0-only** | `scripts/linux_bch/run.sh` downloads it into a temporary directory, builds it unmodified with the shims in `scripts/linux_bch/compat.h`, runs the benchmark and deletes it |
 | Python 3 | All measurement scripts | PSF | Standard library only |
 | `plotly`, `kaleido` | Charts only (`pip install plotly kaleido`; kaleido uses a local Chrome) | MIT | Optional |

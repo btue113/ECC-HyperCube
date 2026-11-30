@@ -12,7 +12,8 @@
 Every point is BPSK/AWGN with Eb/N0 on the payload rate k/n, run to 100 word errors or the
 word cap, 8 threads. ecc-hypercube points come from `examples/wer.rs`; polar points from
 AFF3CT v3.0.2 with the 5G construction and the same payload k plus an 11-bit CRC, as in the
-README tables. A series stops once a point falls below WER 1e-4. Ag3 (512, 223) sits in the
+README tables (n = 2048 uses the Gaussian-approximation construction, since the 5G
+tables stop at 1024). A series stops once a point falls below WER 1e-4. Ag3 (512, 223) sits in the
 n = 512 panel with its own k and a finer Eb/N0 grid.
 
 Latency is timed on one thread at every (panel, series, Eb/N0) point in wer.csv: the mean decode
@@ -55,6 +56,11 @@ PANELS = [
         ("Polar SCL8 + CRC-11", "polar", ("SCL", 8)),
         ("Polar ASCL128 + CRC-11", "polar", ("ASCL", 128)),
     ]),
+    ("(2048, 1025)", 2048, 1025, [1.5, 1.75, 2.0, 2.25, 2.5], [
+        ("GLDPC (2048, 1025)", "gldpc", (2048, "1/2")),
+        ("Polar SCL8 + CRC-11", "polar", ("SCL", 8)),
+        ("Polar ASCL128 + CRC-11", "polar", ("ASCL", 128)),
+    ]),
     ("(1024, 513)", 1024, 513, [1.5, 1.75, 2.0, 2.25, 2.5, 2.75], [
         ("GLDPC (1024, 513)", "gldpc", (1024, "1/2")),
         ("Polar SCL8 + CRC-11", "polar", ("SCL", 8)),
@@ -90,7 +96,7 @@ def run_ours(kind, args, db, wer_bin):
 
 def run_polar(n, k, args, db, aff3ct):
     dec, lst = args
-    cmd = [aff3ct, "-C", "POLAR", "-N", str(n), "-K", str(k + 11), "--enc-fb-gen-method", "5G",
+    cmd = [aff3ct, "-C", "POLAR", "-N", str(n), "-K", str(k + 11), "--enc-fb-gen-method", "5G" if n <= 1024 else "GA",  # 5G tables stop at 1024
            "--crc-type", "11-5G", "-D", dec, "-L", str(lst), "-m", f"{db}", "-M", f"{db}",
            "-e", "100", "-n", "1000000", "-t", "8", "--ter-freq", "0"]
     out = subprocess.run(cmd, capture_output=True, text=True).stdout
@@ -120,7 +126,7 @@ def time_polar(n, k, sargs, db, aff3ct):
     """AFF3CT single-thread pure decode time (`decode_siho` average, µs per frame)."""
     dec, lst = sargs
     frames = 20000
-    cmd = [aff3ct, "-C", "POLAR", "-N", str(n), "-K", str(k + 11), "--enc-fb-gen-method", "5G",
+    cmd = [aff3ct, "-C", "POLAR", "-N", str(n), "-K", str(k + 11), "--enc-fb-gen-method", "5G" if n <= 1024 else "GA",  # 5G tables stop at 1024
            "--crc-type", "11-5G", "-D", dec, "-L", str(lst), "-m", f"{db}", "-M", f"{db}",
            "-e", str(10**9), "-n", str(frames), "-t", "1", "--ter-freq", "0", "--sim-stats"]
     out = subprocess.run(cmd, capture_output=True, text=True).stdout

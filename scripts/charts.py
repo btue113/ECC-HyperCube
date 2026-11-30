@@ -52,12 +52,13 @@ SOFT_FAMILY = {
     "RM ensemble 16×4": "RM ensemble, fast (8×4; 16×4 at n = 512)",
     "GLDPC (512, 257)": "Hypercube GLDPC",
     "GLDPC (1024, 513)": "Hypercube GLDPC",
+    "GLDPC (2048, 1025)": "Hypercube GLDPC",
     "Polar SCL8 + CRC-11": "Polar SCL8 + CRC-11 (AFF3CT)",
     "Polar ASCL128 + CRC-11": "Polar ASCL128 + CRC-11 (AFF3CT)",
 }
 HARD_FAMILY = {"EgCyclic": "EgCyclic", "BCH_lo": "BCH, next rate below EgCyclic",
                "BCH_hi": "BCH, next rate above EgCyclic"}
-SOFT_PANELS = ["(128, 64)", "(256, 163)", "(512, 256)", "(1024, 513)"]
+SOFT_PANELS = ["(128, 64)", "(256, 163)", "(512, 256)", "(1024, 513)", "(2048, 1025)"]
 HARD_PANELS = ["(255, 175)", "(1023, 781)", "(4095, 3367)"]
 
 
@@ -131,27 +132,30 @@ def ref_line(fig, row, col):
     fig.add_hline(y=1e-4, line=dict(color=MUTED, width=1, dash="dot"), row=row, col=col)
 
 
-def soft_wer():
-    data = rows("wer.csv")
-    fig = base_figure(SOFT_PANELS, 2, 1000, "Soft decision: ecc-hypercube vs. 5G polar codes, BPSK/AWGN",
-                      "Word error rate vs. Eb/N0 on the payload rate k/n, 8 threads, ~100 word errors per point. "
-                      "Polar: AFF3CT, 5G construction, same payload k plus CRC-11.<br>Dashed grey: the "
-                      "finite-length limit for each panel's (n, k); Ag3 has k = 223, so its limit sits left "
-                      "of the rate-½ one. Dotted: WER 10⁻⁴.")
+def soft_wer(panels=SOFT_PANELS, cols=3, height=1000, keep=None, title=None, subtitle=None):
+    """WER vs. Eb/N0 per panel, with each code's finite-length limit. `keep` filters series names."""
+    data = [d for d in rows("wer.csv") if keep is None or keep(d["series"])]
+    fig = base_figure(panels, cols, height,
+                      title or "Soft decision: ecc-hypercube vs. 5G polar codes, BPSK/AWGN",
+                      subtitle or "Word error rate vs. Eb/N0 on the payload rate k/n, 8 threads, ~100 word errors per point. "
+                      "Polar: AFF3CT (5G construction; Gaussian approximation at n = 2048), same payload k plus CRC-11."
+                      "<br>Dashed grey: the finite-length limit for each panel's (n, k); Ag3 has k = 223, so its limit "
+                      "sits left of the rate-½ one. Dotted: WER 10⁻⁴.")
     seen = set()
-    for i, panel in enumerate(SOFT_PANELS):
-        r, c = i // 2 + 1, i % 2 + 1
+    nrows = math.ceil(len(panels) / cols)
+    for i, panel in enumerate(panels):
+        r, c = i // cols + 1, i % cols + 1
         series = sorted({d["series"] for d in data if d["panel"] == panel}, key=list(SOFT_FAMILY).index)
         limits = {}
-        for s in series:
+        for s_ in series:
             pts = sorted((float(d["ebn0"]), int(d["errors"]), int(d["words"]), int(d["n"]), int(d["k"]))
-                         for d in data if d["panel"] == panel and d["series"] == s and int(d["errors"]) > 0)
+                         for d in data if d["panel"] == panel and d["series"] == s_ and int(d["errors"]) > 0)
             n, k = pts[0][3], pts[0][4]
             limits[(n, k)] = True
-            add_series(fig, r, c, SOFT_FAMILY[s], f"{s}", [p[0] for p in pts], [p[1] / p[2] for p in pts],
+            add_series(fig, r, c, SOFT_FAMILY[s_], f"{s_}", [p[0] for p in pts], [p[1] / p[2] for p in pts],
                        [f"WER {e / w:.2e}  ({e:,} / {w:,} words)" for _, e, w, _, _ in pts], seen,
                        "Eb/N0 %{x:.2f} dB")
-        xs = [0.75 + j * 0.025 for j in range(160)]
+        xs = [0.5 + j * 0.025 for j in range(170)]
         drawn = []
         for (n, k) in sorted(limits, key=lambda nk: -nk[1]):
             if any(abs(k - kd) <= 2 for kd in drawn):  # e.g. GLDPC (512, 257) next to (512, 256): same curve
@@ -162,21 +166,38 @@ def soft_wer():
         ref_line(fig, r, c)
         lo = min(float(d["ebn0"]) for d in data if d["panel"] == panel)
         hi = max(float(d["ebn0"]) for d in data if d["panel"] == panel)
-        fig.update_xaxes(range=[lo - 0.6, hi + 0.15], dtick=0.5, row=r, col=c)
-        fig.update_xaxes(title_text="Eb/N0 (dB)" if r == 2 else None, row=r, col=c)
+        fig.update_xaxes(range=[lo - 0.75, hi + 0.15], dtick=0.5, row=r, col=c)
+        fig.update_xaxes(title_text="Eb/N0 (dB)" if r == nrows else None, row=r, col=c)
     fig.update_yaxes(range=[-6, 0], dtick=1)
     fig.update_yaxes(title_text="Word error rate", col=1)
     return fig
 
 
+def rm_overview():
+    return soft_wer(["(128, 64)", "(256, 163)"], cols=2, height=620,
+                    keep=lambda s: s.startswith(("RM", "Polar")),
+                    title="RM ensemble vs. 5G polar codes on short messages",
+                    subtitle="Word error rate vs. Eb/N0, BPSK/AWGN, same payload k. Polar: AFF3CT, 5G construction plus "
+                             "CRC-11.<br>Dashed grey: the finite-length limit for that (n, k). Dotted: WER 10⁻⁴.")
+
+
+def gldpc_overview():
+    return soft_wer(["(512, 256)", "(1024, 513)", "(2048, 1025)"], cols=3, height=620,
+                    keep=lambda s: s.startswith(("GLDPC", "Polar")),
+                    title="Hypercube GLDPC vs. 5G polar codes on medium blocks",
+                    subtitle="Word error rate vs. Eb/N0, BPSK/AWGN, rate ½. Polar: AFF3CT plus CRC-11 (5G construction; "
+                             "Gaussian approximation at n = 2048).<br>Dashed grey: the finite-length limit for that "
+                             "(n, k). Dotted: WER 10⁻⁴. GLDPC needs no CRC: it detects its own failures.")
+
+
 def soft_latency():
     data, wer = rows("latency.csv"), rows("wer.csv")
-    fig = base_figure(SOFT_PANELS, 2, 980, "Decode time: ecc-hypercube vs. 5G polar codes, one thread",
+    fig = base_figure(SOFT_PANELS, 3, 980, "Decode time: ecc-hypercube vs. 5G polar codes, one thread",
                       "Mean pure-decode µs per word on one Apple M3 Pro core, at the same points as the WER chart. "
                       "Polar: AFF3CT decode_siho.")
     seen = set()
     for i, panel in enumerate(SOFT_PANELS):
-        r, c = i // 2 + 1, i % 2 + 1
+        r, c = i // 3 + 1, i % 3 + 1
         series = sorted({d["series"] for d in data if d["panel"] == panel}, key=list(SOFT_FAMILY).index)
         for s in series:
             pts = sorted((float(d["ebn0"]), float(d["us"])) for d in data if d["panel"] == panel and d["series"] == s)
@@ -242,6 +263,8 @@ def save(fig, name):
 
 def main():
     save(soft_wer(), "wer_curves")
+    save(rm_overview(), "rm_overview")
+    save(gldpc_overview(), "gldpc_overview")
     save(soft_latency(), "latency_curves")
     save(hard("wer", "Hard decision: EgCyclic vs. equal-rate BCH, binary symmetric channel",
               "Word error rate vs. bit flip rate, single-block decoding. BCH: exact tail P(errors > t) of the "

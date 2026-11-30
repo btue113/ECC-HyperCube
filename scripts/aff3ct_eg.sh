@@ -1,5 +1,5 @@
 #!/bin/bash
-# Standard-tool reference for the EgCyclic codes, using AFF3CT v3.0.2 (see README, Reproduce):
+# Standard-tool reference for the EgCyclic codes, using AFF3CT v3.0.2 (see docs/RESULTS.md, Reproduce):
 #  - AFF3CT's own LDPC decoders (SPA belief propagation, MWBF bit flipping) on the same EG(2, 2^s)
 #    parity-check matrices that EgCyclic uses (exported by scripts/eg_alist.py);
 #  - AFF3CT's algebraic BCH decoder for the two bracketing equal-rate BCH codes (timing only; their
