@@ -649,6 +649,182 @@ impl EgCyclic {
         })
     }
 
+    /// Hard-decision decoding of an `n`-bit received word in which the bits marked in `erased`
+    /// are unknown (their values in `received` are ignored).
+    ///
+    /// Use this when the receiver knows *where* bits are unreliable (a smudge on a printed
+    /// symbol, a dropped packet, a dead pixel column). An erased bit costs far less than an
+    /// unknown flip: with no other errors, far more than [`Self::guaranteed_flips`] erasures are
+    /// usually recovered. See [`Self::decode_with_erasures_packed`] for the method.
+    ///
+    /// [`EgDecision::flips`] counts the non-erased bits that were changed.
+    pub fn decode_with_erasures(
+        &self,
+        received: &[bool],
+        erased: &[bool],
+    ) -> Result<EgDecision, Error> {
+        for v in [received, erased] {
+            if v.len() != self.n {
+                return Err(Error::Length {
+                    expected: self.n,
+                    got: v.len(),
+                });
+            }
+        }
+        let mut w = [0u64; MAX_WORDS];
+        let mut e = [0u64; MAX_WORDS];
+        for c in 0..self.n {
+            w[c >> 6] |= (received[c] as u64) << (c & 63);
+            e[c >> 6] |= (erased[c] as u64) << (c & 63);
+        }
+        let dec = self.decode_with_erasures_packed(&mut w[..self.words], &e[..self.words])?;
+        let codeword: Bits = (0..self.n)
+            .map(|c| (w[c >> 6] >> (c & 63)) & 1 != 0)
+            .collect();
+        let message = codeword[self.parity_len..].to_vec();
+        Ok(EgDecision {
+            message,
+            codeword,
+            converged: dec.converged,
+            flips: dec.flips,
+        })
+    }
+
+    /// In-place packed decoding with erasures (`erased` is a packed bit mask, `1` = unknown).
+    /// Allocates nothing on the heap.
+    ///
+    /// 1. **Fill erasures by votes.** Every affine line is a parity check, so a line whose only
+    ///    unknown bit is `c` predicts `c`: the value that makes the line's parity even. Each
+    ///    round, every still-unknown bit takes the majority of the predictions from its `q`
+    ///    lines; bits with a strict majority are filled, which can leave more lines with a single
+    ///    unknown. Rounds repeat until nothing changes. Erased bits that no line reaches (or that
+    ///    stay tied) are set to `0`.
+    /// 2. **Decode as usual.** The filled word goes through [`Self::decode_packed`], which fixes
+    ///    flips among the known bits and any erased bits that were filled wrongly, under the same
+    ///    flip cap.
+    ///
+    /// On success `codeword` holds the decoded codeword and [`EgPackedDecision::flips`] counts the
+    /// changed non-erased bits; on failure `codeword` is left unchanged. As with
+    /// [`Self::decode_packed`], `converged` guarantees a valid codeword, not necessarily the one
+    /// sent, so add a checksum when many bits can be erased or flipped.
+    pub fn decode_with_erasures_packed(
+        &self,
+        codeword: &mut [u64],
+        erased: &[u64],
+    ) -> Result<EgPackedDecision, Error> {
+        let w = self.words;
+        for v in [&*codeword, erased] {
+            if v.len() != w {
+                return Err(Error::Length {
+                    expected: w,
+                    got: v.len(),
+                });
+            }
+        }
+        let n = self.n;
+        let bit = |a: &[u64], c: usize| (a[c >> 6] >> (c & 63)) & 1;
+
+        let mut word = [0u64; MAX_WORDS];
+        let mut unknown = [0u64; MAX_WORDS];
+        for i in 0..w {
+            unknown[i] = erased[i];
+            word[i] = codeword[i] & !erased[i];
+        }
+        word[w - 1] &= self.last_mask;
+        unknown[w - 1] &= self.last_mask;
+        if unknown[..w].iter().all(|&x| x == 0) {
+            return self.decode_packed(codeword);
+        }
+
+        // Per line l (points l + d[j]): number of unknown bits, and parity of its known bits.
+        let mut cnt = [0u8; MAX_N]; // <= q <= 64
+        let mut par = [0u64; MAX_WORDS];
+        for l in 0..n {
+            let (mut u, mut p) = (0u8, 0u64);
+            for &dj in &self.d {
+                let c = wrap_add(l, dj as usize, n);
+                u += bit(&unknown, c) as u8;
+                p ^= bit(&word, c);
+            }
+            cnt[l] = u;
+            par[l >> 6] |= p << (l & 63);
+        }
+
+        // Step 1: fill erasures by votes, in synchronous rounds (bit c lies on lines c + r[j]).
+        let mut fill = [0u64; MAX_WORDS];
+        let mut decided = [0u64; MAX_WORDS];
+        loop {
+            decided[..w].fill(0);
+            let mut any = false;
+            for wi in 0..w {
+                let mut m = unknown[wi];
+                while m != 0 {
+                    let b = m.trailing_zeros() as usize;
+                    m &= m - 1;
+                    let c = wi * 64 + b;
+                    let (mut ones, mut votes) = (0usize, 0usize);
+                    for &rj in &self.r {
+                        let l = wrap_add(c, rj as usize, n);
+                        if cnt[l] == 1 {
+                            votes += 1;
+                            ones += bit(&par, l) as usize;
+                        }
+                    }
+                    if votes > 0 && 2 * ones != votes {
+                        decided[wi] |= 1u64 << b;
+                        fill[wi] = (fill[wi] & !(1u64 << b)) | (((2 * ones > votes) as u64) << b);
+                        any = true;
+                    }
+                }
+            }
+            if !any {
+                break;
+            }
+            for wi in 0..w {
+                let mut m = decided[wi];
+                while m != 0 {
+                    let b = m.trailing_zeros() as usize;
+                    m &= m - 1;
+                    let c = wi * 64 + b;
+                    let v = (fill[wi] >> b) & 1;
+                    word[wi] |= v << b;
+                    unknown[wi] &= !(1u64 << b);
+                    for &rj in &self.r {
+                        let l = wrap_add(c, rj as usize, n);
+                        cnt[l] -= 1;
+                        par[l >> 6] ^= v << (l & 63);
+                    }
+                }
+            }
+        }
+
+        // Step 2: decode the filled word as usual.
+        let mut filled = [0u64; MAX_WORDS];
+        filled[..w].copy_from_slice(&word[..w]);
+        let dec = self.decode_packed(&mut filled[..w])?;
+        if !dec.converged {
+            return Ok(EgPackedDecision {
+                converged: false,
+                flips: 0,
+                used_peel: dec.used_peel,
+            });
+        }
+        let mut flips = 0usize;
+        for i in 0..w {
+            let mut diff = (filled[i] ^ codeword[i]) & !erased[i];
+            if i == w - 1 {
+                diff &= self.last_mask;
+            }
+            flips += diff.count_ones() as usize;
+        }
+        codeword.copy_from_slice(&filled[..w]);
+        Ok(EgPackedDecision {
+            converged: true,
+            flips,
+            used_peel: dec.used_peel,
+        })
+    }
+
     #[inline(always)]
     fn word_hamming(a: &[u64], b: &[u64]) -> usize {
         a.iter()
@@ -1193,5 +1369,165 @@ mod tests {
             wrong <= 2,
             "expected flip cap to suppress distant misdecodes, got wrong={wrong}"
         );
+    }
+}
+
+#[cfg(test)]
+mod erasure_tests {
+    use super::*;
+
+    fn xorshift(state: &mut u64) -> u64 {
+        let mut x = *state;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        *state = x;
+        x
+    }
+
+    /// Encodes a random message, erases `erase` random bits (to random values) and flips `flips`
+    /// other random bits. Returns (codeword, received, erased).
+    fn damaged(eg: &EgCyclic, rng: &mut u64, erase: usize, flips: usize) -> (Bits, Bits, Bits) {
+        let n = eg.codeword_len();
+        let msg: Bits = (0..eg.message_len())
+            .map(|_| xorshift(rng) & 1 != 0)
+            .collect();
+        let cw = eg.encode(&msg).unwrap();
+        let mut idx: Vec<usize> = (0..n).collect();
+        for i in (1..n).rev() {
+            let j = (xorshift(rng) as usize) % (i + 1);
+            idx.swap(i, j);
+        }
+        let mut rx = cw.clone();
+        let mut er = vec![false; n];
+        for &i in &idx[..erase] {
+            er[i] = true;
+            rx[i] = xorshift(rng) & 1 != 0;
+        }
+        for &i in &idx[erase..erase + flips] {
+            rx[i] ^= true;
+        }
+        (cw, rx, er)
+    }
+
+    fn success_rate(s: u32, erase: usize, flips: usize, trials: usize) -> usize {
+        let eg = EgCyclic::new(s).unwrap();
+        let mut rng =
+            0x5EED_0000_0000_0001u64 ^ ((s as u64) << 40) ^ ((erase as u64) << 20) ^ flips as u64;
+        (0..trials)
+            .filter(|_| {
+                let (cw, rx, er) = damaged(&eg, &mut rng, erase, flips);
+                let d = eg.decode_with_erasures(&rx, &er).unwrap();
+                d.converged && d.codeword == cw && d.flips == flips
+            })
+            .count()
+    }
+
+    #[test]
+    fn erasures_far_beyond_the_flip_guarantee() {
+        // Guaranteed flips are q / 2 = 8, 16, 32; erasures alone go much further.
+        for (s, erase) in [(4, 30), (5, 120), (6, 300)] {
+            let ok = success_rate(s, erase, 0, 100);
+            assert!(ok >= 98, "s={s}: {erase} erasures recovered only {ok}/100");
+        }
+    }
+
+    #[test]
+    fn erasures_with_flips() {
+        for (s, erase, flips) in [(4, 16, 4), (5, 64, 8), (6, 150, 16)] {
+            let ok = success_rate(s, erase, flips, 100);
+            assert!(
+                ok >= 95,
+                "s={s}: {erase} erasures + {flips} flips recovered only {ok}/100"
+            );
+        }
+    }
+
+    #[test]
+    fn cyclic_burst_of_erasures() {
+        // A run of consecutive bits (in codeword order) is the worst shape for many codes.
+        let eg = EgCyclic::new(5).unwrap();
+        let mut rng = 0xB0B5_7A2Bu64;
+        let msg: Bits = (0..eg.message_len())
+            .map(|_| xorshift(&mut rng) & 1 != 0)
+            .collect();
+        let cw = eg.encode(&msg).unwrap();
+        for start in [0, 300, 1000] {
+            let mut rx = cw.clone();
+            let mut er = vec![false; eg.codeword_len()];
+            for k in 0..100 {
+                let c = (start + k) % eg.codeword_len();
+                er[c] = true;
+                rx[c] = !rx[c];
+            }
+            let d = eg.decode_with_erasures(&rx, &er).unwrap();
+            assert!(
+                d.converged && d.message == msg && d.flips == 0,
+                "burst at {start}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_erasures_matches_decode() {
+        let eg = EgCyclic::new(5).unwrap();
+        let mut rng = 0x1111_2222_3333_4444u64;
+        for flips in [0, 5, 16, 30] {
+            let (_, rx, _) = damaged(&eg, &mut rng, 0, flips);
+            let none = vec![false; eg.codeword_len()];
+            assert_eq!(
+                eg.decode_with_erasures(&rx, &none).unwrap(),
+                eg.decode(&rx).unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn packed_matches_bool_and_failure_leaves_input() {
+        let eg = EgCyclic::new(5).unwrap();
+        let w = eg.words_len();
+        let pack = |b: &Bits| {
+            let mut v = vec![0u64; w];
+            for (c, &x) in b.iter().enumerate() {
+                v[c >> 6] |= (x as u64) << (c & 63);
+            }
+            v
+        };
+        let mut rng = 0x9999_8888_7777_6666u64;
+        for (erase, flips) in [(40, 4), (100, 0), (240, 30)] {
+            let (_, rx, er) = damaged(&eg, &mut rng, erase, flips);
+            let dec = eg.decode_with_erasures(&rx, &er).unwrap();
+            let mut packed = pack(&rx);
+            let before = packed.clone();
+            let pd = eg
+                .decode_with_erasures_packed(&mut packed, &pack(&er))
+                .unwrap();
+            assert_eq!(pd.converged, dec.converged);
+            assert_eq!(pd.flips, dec.flips);
+            if dec.converged {
+                assert_eq!(packed, pack(&dec.codeword));
+            } else {
+                assert_eq!(
+                    packed, before,
+                    "failed decode must leave the input unchanged"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn erasure_length_errors_checked() {
+        let eg = EgCyclic::new(4).unwrap();
+        let n = eg.codeword_len();
+        assert!(eg
+            .decode_with_erasures(&vec![false; n], &vec![false; n - 1])
+            .is_err());
+        assert!(eg
+            .decode_with_erasures(&vec![false; n + 1], &vec![false; n])
+            .is_err());
+        let mut short = vec![0u64; eg.words_len() - 1];
+        assert!(eg
+            .decode_with_erasures_packed(&mut short, &vec![0u64; eg.words_len()])
+            .is_err());
     }
 }

@@ -1,6 +1,6 @@
 [package]
 name = "ecc-hypercube"
-version = "0.5.1"
+version = "0.6.0"
 edition = "2021"
 authors = ["Tue Bui <bomot113@gmail.com>"]
 description = "Reed-Muller and generalized LDPC error-correcting codes on the hypercube: majority-logic, soft list and automorphism-ensemble decoding, and GLDPC with exact component APP"
