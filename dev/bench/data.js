@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795940867753,
+  "lastUpdate": 1796016490662,
   "repoUrl": "https://github.com/btue113/ECC-HyperCube",
   "entries": {
     "ecc-hypercube decode time": [
@@ -2424,6 +2424,72 @@ window.BENCHMARK_DATA = {
             "value": 20.671,
             "unit": "us/word",
             "extra": "93.3% of baseline (raw 30.71 vs 32.55 us/word); 6 / 500 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bomot113@gmail.com",
+            "name": "Tue Bui",
+            "username": "btue113"
+          },
+          "committer": {
+            "email": "bomot113@gmail.com",
+            "name": "Tue Bui",
+            "username": "btue113"
+          },
+          "distinct": true,
+          "id": "084c3185c09491299e28f363b30c4c2d4888eb1f",
+          "message": "EgCyclic: decode with erasures (v0.6.0)\n\ndecode_with_erasures / decode_with_erasures_packed take a mask of bits\nwhose values are unknown. Erased bits are filled by majority votes from\nlines that have them as their only unknown bit, round by round, then the\nfilled word goes through decode_packed. At n = 1023 this recovers 120\nrandom erasures every time (16 flips are guaranteed), and 64 erasures\nplus 8 flips. No heap allocation; existing APIs unchanged.",
+          "timestamp": "2026-11-29T21:22:01-08:00",
+          "tree_id": "42a47380f50c905e01d401a4454b4d7227f77a9d",
+          "url": "https://github.com/btue113/ECC-HyperCube/commit/084c3185c09491299e28f363b30c4c2d4888eb1f"
+        },
+        "date": 1796016490189,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "hard decode (255,163) 7 flips",
+            "value": 9.576,
+            "unit": "us/word",
+            "extra": "100.3% of baseline (raw 12.50 vs 12.46 us/word); 0 / 20000 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "hard decode (4095,2510) 31 flips",
+            "value": 598.785,
+            "unit": "us/word",
+            "extra": "100.1% of baseline (raw 856.53 vs 856.10 us/word); 0 / 500 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(3,7) (128,64) SCL-8 3.0 dB",
+            "value": 15.678,
+            "unit": "us/word",
+            "extra": "97.0% of baseline (raw 20.70 vs 21.32 us/word); 25 / 4000 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(3,7) (128,64) ensemble 8x8 3.0 dB",
+            "value": 9.857,
+            "unit": "us/word",
+            "extra": "97.0% of baseline (raw 13.10 vs 13.50 us/word); 1 / 4000 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(4,8) (256,163) ensemble 8x8 3.5 dB",
+            "value": 31.052,
+            "unit": "us/word",
+            "extra": "96.5% of baseline (raw 40.95 vs 42.42 us/word); 0 / 2000 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(4,9) (512,256) ensemble 4x16 3.0 dB",
+            "value": 194.917,
+            "unit": "us/word",
+            "extra": "100.6% of baseline (raw 256.92 vs 255.29 us/word); 1 / 500 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "GLDPC (1024,513) 2.0 dB",
+            "value": 21.255,
+            "unit": "us/word",
+            "extra": "95.9% of baseline (raw 31.18 vs 32.40 us/word); 6 / 500 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
           }
         ]
       }
