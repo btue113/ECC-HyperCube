@@ -28,7 +28,6 @@ cargo add ecc-hypercube
 - **Fewer failures:** 1.5–2× lower word error rate than equal-rate BCH at `n = 255`, and 3.5–24× lower at `n = 1023` and `4095`.
 - **Faster:** 1.1–2.6× faster than the Linux kernel's `lib/bch.c` on noisy blocks (bottom row), using 64–256 bytes of tables and no heap allocation. At `n = 4095` above 1.25% flips (WER above `10⁻²`) the kernel decoder is faster.
 - **Knows when it failed** at `n ≥ 1023`: 1 undetected wrong word out of 7,715 failures.
-- **Erasures:** when the receiver knows *which* bits are unreliable (a smudge, a lost packet), `decode_with_erasures` takes that mask. At `n = 1023` it recovers 120 random erased bits every time, against 16 guaranteed for unknown flips, and 64 erased bits plus 8 flips.
 - **Trade-offs:** three fixed rates (68.6%, 76.3%, 82.2%). At `n = 255` a lower-rate BCH code wins below a word error rate of about `10⁻⁶`, and the kernel decoder is faster on error-free blocks.
 
 ```rust
