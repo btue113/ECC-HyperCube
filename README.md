@@ -23,10 +23,10 @@ cargo add ecc-hypercube
 
 **Where it fits:** receivers that only see bits, with no confidence values: low-power sensor and telemetry links, simple radios, and storage or memory controllers that run a BCH decoder at rates around 0.7–0.8.
 
-[![Word error rate vs. bit flip rate for EgCyclic and equal-rate BCH codes at n = 255, 1023 and 4095, with the finite-length limit](docs/wer/eg_wer_curves.svg)](https://btue113.github.io/ECC-HyperCube/wer/eg_wer_curves.html)
+[![Word error rate and single-thread decode time vs. bit flip rate for EgCyclic and equal-rate BCH codes at n = 255, 1023 and 4095](docs/wer/eg_overview.svg)](https://btue113.github.io/ECC-HyperCube/wer/eg_overview.html)
 
 - **Fewer failures:** 1.5–2× lower word error rate than equal-rate BCH at `n = 255`, and 3.5–24× lower at `n = 1023` and `4095`.
-- **Faster:** 1.1–2.6× faster than the Linux kernel's `lib/bch.c` on noisy blocks, using 64–256 bytes of tables and no heap allocation.
+- **Faster:** 1.1–2.6× faster than the Linux kernel's `lib/bch.c` on noisy blocks (bottom row), using 64–256 bytes of tables and no heap allocation.
 - **Knows when it failed** at `n ≥ 1023`: 1 undetected wrong word out of 7,715 failures.
 - **Trade-offs:** three fixed rates (68.6%, 76.3%, 82.2%). At `n = 255` a lower-rate BCH code wins below a word error rate of about `10⁻⁶`, and the kernel decoder is faster on error-free blocks.
 
@@ -44,12 +44,12 @@ assert!(decision.converged);
 
 **Where it fits:** short control and signalling messages of up to a few hundred bits, the job polar codes do on 5G control channels, as well as telecommands and short IoT or low-latency packets, where every tenth of a dB counts.
 
-[![Word error rate vs. Eb/N0 for the RM ensemble and 5G polar codes at n = 128 and 256, with the finite-length limit](docs/wer/rm_overview.svg)](https://btue113.github.io/ECC-HyperCube/wer/rm_overview.html)
+[![Word error rate and single-thread decode time vs. Eb/N0 for the RM ensemble and 5G polar codes at n = 128 and 256](docs/wer/rm_overview.svg)](https://btue113.github.io/ECC-HyperCube/wer/rm_overview.html)
 
 - **Lower error rate:** 0.49–0.61 dB better than 5G polar codes with list decoding (`SCL8` + CRC-11), and 0.12–0.29 dB better than adaptive list decoding (`ASCL128`), at `n ≤ 256`; 0.45–0.59 dB from the theoretical limit.
-- **Fast enough:** the `8×4` ensemble decodes `(128, 64)` in about 5 µs, 2.3× faster than software `SCL8`.
+- **Fast enough:** near WER `10⁻⁴` the `8×4` ensemble decodes `(128, 64)` in about 3 µs on one thread, 3× faster than `SCL8`, and matches `SCL8`'s speed at `(256, 163)` (bottom row).
 - **Can prove its answer:** it certifies when no other codeword is closer to what was received.
-- **Trade-offs:** no built-in error detection, and decoding slows to hundreds of µs at `n ≥ 512`, where `ASCL128` is far faster.
+- **Trade-offs:** adaptive `ASCL128` decodes 3–12× faster on average; no built-in error detection; and decoding slows to hundreds of µs at `n ≥ 512`.
 
 ```rust
 use ecc_hypercube::ReedMuller;
