@@ -182,12 +182,63 @@ def rm_overview():
 
 
 def gldpc_overview():
-    return soft_wer(["(512, 256)", "(1024, 513)", "(2048, 1025)"], cols=3, height=620,
-                    keep=lambda s: s.startswith(("GLDPC", "Polar")),
-                    title="Hypercube GLDPC vs. 5G polar codes on medium blocks",
-                    subtitle="Word error rate vs. Eb/N0, BPSK/AWGN, rate ½. Polar: AFF3CT plus CRC-11 (5G construction; "
-                             "Gaussian approximation at n = 2048).<br>Dashed grey: the finite-length limit for that "
-                             "(n, k). Dotted: WER 10⁻⁴. GLDPC needs no CRC: it detects its own failures.")
+    """GLDPC vs. polar: error rate (top row) and single-thread decode time (bottom row), same points."""
+    panels = ["(512, 256)", "(1024, 513)", "(2048, 1025)"]
+    keep = lambda s_: s_.startswith(("GLDPC", "Polar"))
+    top = soft_wer(panels, cols=3, height=620, keep=keep)
+    fig = make_subplots(rows=2, cols=3, shared_xaxes=True, shared_yaxes=True, vertical_spacing=0.08,
+                        horizontal_spacing=0.04, row_heights=[0.6, 0.4],
+                        subplot_titles=[f"n = {p.split(',')[0][1:]}, rate ½" for p in panels] + ["", "", ""])
+    fig.update_layout(
+        width=1200, template="plotly_white", paper_bgcolor="white", plot_bgcolor="white",
+        font=dict(family=FONT, size=14, color=INK), hovermode="closest", hoverlabel=dict(font=dict(family=FONT, size=13)),
+        legend=dict(orientation="h", x=0.0, xanchor="left", yref="container", y=1 - 132 / 960, yanchor="top",
+                    font=dict(size=13), itemclick="toggle", itemdoubleclick="toggleothers"),
+        height=960,
+        title=dict(text="<b>Hypercube GLDPC vs. 5G polar codes on medium blocks</b><br><span style='font-size:13px;"
+                   f"color:{MUTED}'>Top: word error rate, BPSK/AWGN. Bottom: decode time per word on one Apple M3 "
+                   "Pro core, at the same points. Polar: AFF3CT plus CRC-11 (5G construction; Gaussian approximation "
+                   "at n = 2048).<br>GLDPC reaches about the same error rate as SCL8 2.4–4.4× faster, and needs no "
+                   "CRC: it detects its own failures. Dashed grey: finite-length limit. Dotted: WER 10⁻⁴.</span>"),
+        margin=dict(l=80, r=24, t=225, b=70))
+    fig.layout.title.update(x=0.01, xanchor="left", y=1, yanchor="top", pad=dict(t=16), font=dict(size=20))
+    fig.layout.annotations = []
+    for i, p in enumerate(panels):
+        fig.add_annotation(text=f"n, k = {p}", xref=f"x{i + 1 if i else ''} domain", yref=f"y{i + 1 if i else ''} domain",
+                           x=0.0, y=1.06, xanchor="left", yanchor="bottom", showarrow=False,
+                           font=dict(size=15, color=INK))
+    for tr in top.data:  # copy the WER traces (row 1)
+        col = {"x": 1, "x2": 2, "x3": 3}[tr.xaxis]
+        fig.add_trace(tr, row=1, col=col)
+    for i in range(3):
+        ref_line(fig, 1, i + 1)
+    lat, wer = rows("latency.csv"), rows("wer.csv")
+    for i, panel in enumerate(panels):
+        for s_ in sorted({d["series"] for d in lat if d["panel"] == panel and keep(d["series"])},
+                         key=list(SOFT_FAMILY).index):
+            pts = sorted((float(d["ebn0"]), float(d["us"])) for d in lat if d["panel"] == panel and d["series"] == s_)
+            werat = {float(w["ebn0"]): float(w["wer"]) for w in wer if w["panel"] == panel and w["series"] == s_}
+            color, dash, symbol = FAMILIES[SOFT_FAMILY[s_]]
+            fig.add_trace(go.Scatter(
+                x=[p[0] for p in pts], y=[p[1] for p in pts], mode="lines+markers", showlegend=False,
+                legendgroup=SOFT_FAMILY[s_], line=dict(color=color, width=2.6, dash=dash),
+                marker=dict(color=color, size=9, symbol=symbol, line=dict(color="white", width=1.2)),
+                customdata=[f"{us:,.1f} µs per word  (WER {werat.get(x, float('nan')):.1e})" for x, us in pts],
+                hovertemplate=f"<b>{s_}</b><br>Eb/N0 %{{x:.2f}} dB<br>%{{customdata}}<extra></extra>"), row=2, col=i + 1)
+        lo = min(float(d["ebn0"]) for d in wer if d["panel"] == panel)
+        hi = max(float(d["ebn0"]) for d in wer if d["panel"] == panel)
+        for r in (1, 2):
+            fig.update_xaxes(range=[lo - 0.75, hi + 0.15], dtick=0.5, row=r, col=i + 1)
+        fig.update_xaxes(title_text="Eb/N0 (dB)", row=2, col=i + 1)
+    fig.update_xaxes(gridcolor=GRID, zeroline=False, linecolor=MUTED, ticks="outside", tickcolor=MUTED, color=MUTED,
+                     showline=True)
+    fig.update_yaxes(gridcolor=GRID, zeroline=False, linecolor=MUTED, color=MUTED, showline=True, type="log",
+                     exponentformat="power", minor=dict(showgrid=True, gridcolor="#f1f0ec"))
+    fig.update_yaxes(range=[-6, 0], dtick=1, row=1)
+    fig.update_yaxes(range=[0, 2.3], dtick=1, row=2, exponentformat="none")
+    fig.update_yaxes(title_text="Word error rate", row=1, col=1)
+    fig.update_yaxes(title_text="µs per word (1 thread)", row=2, col=1)
+    return fig
 
 
 def soft_latency():

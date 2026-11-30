@@ -65,10 +65,10 @@ if decision.certified { /* provably the maximum-likelihood message */ }
 
 **Where it fits:** blocks of 512–2048 bits where the receiver needs a predictable decode time and a reliable "this failed" signal without spending bits on a CRC: blind decoding of control messages, retransmission (ARQ/HARQ) decisions, and packet or storage links.
 
-[![Word error rate vs. Eb/N0 for Hypercube GLDPC and 5G polar codes at n = 512, 1024 and 2048, with the finite-length limit](docs/wer/gldpc_overview.svg)](https://btue113.github.io/ECC-HyperCube/wer/gldpc_overview.html)
+[![Word error rate and single-thread decode time vs. Eb/N0 for Hypercube GLDPC and 5G polar codes at n = 512, 1024 and 2048](docs/wer/gldpc_overview.svg)](https://btue113.github.io/ECC-HyperCube/wer/gldpc_overview.html)
 
-- **Detects its own failures:** no undetected errors in about 30 million decoded words, and no false accepts in millions of noise-only trials, with no CRC.
-- **Fast and predictable:** 2.4–7× faster than software `SCL8`; even the worst case (all 50 iterations) takes about 0.33 ms at `n = 1024`.
+- **Detects its own failures:** no undetected errors in about 30 million decoded words, and no false accepts in millions of noise-only trials, with no CRC. A list decoder with an 11-bit CRC, by comparison, accepts roughly 8 × 2⁻¹¹ ≈ 0.4% of noise-only inputs (an estimate: each of its 8 candidates passes the CRC by chance with probability 2⁻¹¹).
+- **Fast and predictable:** at about the same error rate as `SCL8`, 2.4–4.4× faster on one thread (bottom row); even the worst case (all 50 iterations) takes about 0.33 ms at `n = 1024`.
 - **Close on error rate:** within 0.27 dB of `SCL8` + CRC-11 at `n = 512`, within 0.12 dB at `n = 1024`, and slightly ahead of it at `n = 2048`.
 - **Trade-offs:** adaptive `ASCL128` is 3–7× faster on average and 0.06–0.6 dB better; GLDPC sits 1.1–1.4 dB from the theoretical limit.
 
