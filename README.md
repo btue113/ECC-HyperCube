@@ -26,7 +26,7 @@ cargo add ecc-hypercube
 [![Word error rate and single-thread decode time vs. bit flip rate for EgCyclic and equal-rate BCH codes at n = 255, 1023 and 4095](docs/wer/eg_overview.svg)](https://btue113.github.io/ECC-HyperCube/wer/eg_overview.html)
 
 - **Fewer failures:** 1.5–2× lower word error rate than equal-rate BCH at `n = 255`, and 3.5–24× lower at `n = 1023` and `4095`.
-- **Faster:** 1.1–2.6× faster than the Linux kernel's `lib/bch.c` on noisy blocks (bottom row), using 64–256 bytes of tables and no heap allocation.
+- **Faster:** 1.1–2.6× faster than the Linux kernel's `lib/bch.c` on noisy blocks (bottom row), using 64–256 bytes of tables and no heap allocation. At `n = 4095` above 1.25% flips (WER above `10⁻²`) the kernel decoder is faster.
 - **Knows when it failed** at `n ≥ 1023`: 1 undetected wrong word out of 7,715 failures.
 - **Trade-offs:** three fixed rates (68.6%, 76.3%, 82.2%). At `n = 255` a lower-rate BCH code wins below a word error rate of about `10⁻⁶`, and the kernel decoder is faster on error-free blocks.
 
@@ -49,7 +49,7 @@ assert!(decision.converged);
 - **Lower error rate:** 0.49–0.61 dB better than 5G polar codes with list decoding (`SCL8` + CRC-11), and 0.12–0.29 dB better than adaptive list decoding (`ASCL128`), at `n ≤ 256`; 0.45–0.59 dB from the theoretical limit.
 - **Fast enough:** near WER `10⁻⁴` the `8×4` ensemble decodes `(128, 64)` in about 3 µs on one thread, 3× faster than `SCL8`, and matches `SCL8`'s speed at `(256, 163)` (bottom row).
 - **Can prove its answer:** it certifies when no other codeword is closer to what was received.
-- **Trade-offs:** adaptive `ASCL128` decodes 3–12× faster on average; no built-in error detection; and decoding slows to hundreds of µs at `n ≥ 512`.
+- **Trade-offs:** adaptive `ASCL128` decodes faster on average near WER `10⁻⁴`: 3–12× faster than the `8×4` setting and 4–19× faster than `32×8`; no built-in error detection; and decoding slows to hundreds of µs at `n ≥ 512`.
 
 ```rust
 use ecc_hypercube::ReedMuller;
@@ -57,7 +57,7 @@ use ecc_hypercube::ReedMuller;
 let rm = ReedMuller::new(3, 7)?;            // (128, 64)
 let codeword = rm.encode(&vec![true; rm.message_len()])?;
 let llrs: Vec<f64> = codeword.iter().map(|&b| if b { 1.0 } else { -1.0 }).collect();
-let decision = rm.decode_soft_ensemble_checked(&llrs, 8, 4)?; // list size 8, 4 copies
+let decision = rm.decode_soft_ensemble_checked(&llrs, 4, 8)?; // the 8×4 setting: list size 4, 8 copies
 if decision.certified { /* provably the maximum-likelihood message */ }
 ```
 
