@@ -343,16 +343,17 @@ def realtime():
     fig.update_layout(
         width=1200, height=height, template="plotly_white", paper_bgcolor="white", plot_bgcolor="white",
         font=dict(family=FONT, size=14, color=INK),
-        title=dict(text="<b>Decode time per block: mean, p99 and p99.9, one thread</b><br>"
+        title=dict(text="<b>Decode time per block: mean, p99 and p99.9, one thread (software, not hardware)</b><br>"
                         f"<span style='font-size:13px;color:{MUTED}'>One Apple M3 Pro core, one block at a time, "
                         "smallest of 6 repeats over the same blocks. Polar: AFF3CT v3.0.2 fast decoders, 5G "
                         "construction (GA at n = 2048), timed per decode_siho call.<br>Pure noise makes GLDPC and "
                         "Ag3 run all 50 iterations, the RM ensemble every copy, and ASCL128 its full L = 128 list.<br>"
                         "Maximum times (in realtime.csv) are left out: they mostly measure operating-system "
-                        "preemption.</span>",
+                        "preemption.<br><b>Software times: hardware polar list decoders (L = 8) are about 100× faster, "
+                        "and no hardware version of these ecc-hypercube decoders exists yet.</b></span>",
                    x=0.01, xanchor="left", y=1, yanchor="top", pad=dict(t=16), font=dict(size=20)),
-        margin=dict(l=80, r=24, t=270, b=70),
-        legend=dict(orientation="h", x=0.0, xanchor="left", yref="container", y=1 - 150 / height,
+        margin=dict(l=80, r=24, t=295, b=70),
+        legend=dict(orientation="h", x=0.0, xanchor="left", yref="container", y=1 - 175 / height,
                     yanchor="top", font=dict(size=13), entrywidth=0),
         hovermode="closest", hoverlabel=dict(font=dict(family=FONT, size=13)),
     )

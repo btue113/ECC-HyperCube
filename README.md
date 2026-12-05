@@ -19,6 +19,8 @@ cargo add ecc-hypercube
 
 **[Full results →](docs/RESULTS.md)** every table, latency chart, comparison against standard tools (AFF3CT, the Linux kernel's `lib/bch.c`), low error-rate analysis, and how to reproduce each number. The library uses only published, unpatented techniques ([prior art](docs/RESULTS.md#prior-art)).
 
+> **All speeds in this README are software on one CPU core** (Apple M3 Pro), for `ecc-hypercube` and for the reference decoders alike (AFF3CT, the Linux kernel's `lib/bch.c`). They compare software with software. Dedicated hardware is far faster: published ASIC polar list decoders (`L = 8`) decode a 1024-bit block in roughly 0.15–0.5 µs, about 100× faster than the software `SCL8` timed here, and `ecc-hypercube` has no hardware implementation yet. Error rates do not depend on the platform.
+
 ## `EgCyclic`: hard-decision codes where BCH is used today
 
 **Where it fits:** receivers that only see bits, with no confidence values: low-power sensor and telemetry links, simple radios, and storage or memory controllers that run a BCH decoder at rates around 0.7–0.8.
@@ -97,6 +99,8 @@ Hardware and real-time receivers are sized for the slowest block, not the averag
 | `Ag3LineCode` | 512 | 22 µs | 59 µs | 309 µs | 0 of 4 (1.3–3% in longer runs) | 0 of 5,000 | Fixed per iteration, at most 50 |
 | Polar `SCL8` + CRC-11 | 128 / 256 / 512 / 1024 / 2048 | 9.5 / 18 / 31 / 54 / 104 µs | 13 / 27 / 40 / 69 / 128 µs | 17 / 32 / 52 / 93 / 166 µs | 1 of 55 | 36 of 12,000 (0.3%) | Fixed: always 8 paths |
 | Polar `ASCL128` + CRC-11 | 128 / 256 / 512 / 1024 / 2048 | 1.4 / 2.2 / 3.7 / 6.9 / 13 µs | 25 / 39 / 65 / 61 / 108 µs | 0.54 / 1.0 / 1.8 / 3.3 / 6.7 ms | 17 of 47 (36%) | 777 of 12,000 (6.5%) | Data-dependent: 1 path, doubled up to 128 until the CRC passes |
+
+**These are software times, not hardware times.** Every decoder here, polar included, runs as software on one CPU core. Hardware polar list decoders are about two orders of magnitude faster than the software `SCL8` above (published ASICs: roughly 0.15–0.5 µs per 1024-bit block at `L = 8`), and no hardware version of the `ecc-hypercube` decoders exists. Read the times as a comparison of algorithms in software and of how each one's worst case scales; the detection and noise-acceptance columns hold on any platform.
 
 - **Fastest on average: `ASCL128`,** at every size. But its worst case is a full 128-path decode, 0.5–6.7 ms and growing with `n`, and checking up to 255 candidates against an 11-bit CRC wears the CRC out: about a third of its wrong answers passed as valid, and it accepted 6.5% of pure-noise blocks.
 - **Shortest worst case: `SCL8`,** at every size. It always does the same work, so its worst case is within 1.8× of its mean, which is why hardware decoders use a fixed list. Its CRC is used 8 times per block, so it still accepts 0.3% of pure noise.
