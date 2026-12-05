@@ -12,7 +12,8 @@ that size can do, on BPSK/AWGN for the soft charts and on the BSC for the hard o
 
 Data:
     wer.csv, latency.csv        soft decoding (scripts/wer_curves.py measure / measure-latency)
-    realtime.csv                tail latency and worst case (cargo run --release --example realtime)
+    realtime.csv                tail latency and worst case (cargo run --release --example realtime,
+                                then scripts/aff3ct_realtime appends the polar rows)
     eg_wer.csv, eg_latency.csv  hard decoding (scripts/eg_curves.py measure / measure-latency)
 """
 import csv
@@ -321,52 +322,65 @@ def hard(value_key, title, subtitle, y_title, with_limit):
 
 
 def realtime():
-    """Tail latency and worst case, one block at a time on one thread (examples/realtime.rs)."""
+    """Tail latency and worst case, one block at a time on one thread: examples/realtime.rs for
+    ecc-hypercube, scripts/aff3ct_realtime for AFF3CT's polar decoders."""
     data = rows("realtime.csv")
+    order = ["RM", "GLDPC", "Ag3", "Polar SCL8", "Polar ASCL128"]
     family = {"RM": "RM ensemble, fast (8×4; 16×4 at n = 512)", "GLDPC": "Hypercube GLDPC",
-              "Ag3": "Ag3 (512, 223) line bundles"}
+              "Ag3": "Ag3 (512, 223) line bundles", "Polar SCL8": "Polar SCL8 + CRC-11 (AFF3CT)",
+              "Polar ASCL128": "Polar ASCL128 + CRC-11 (AFF3CT)"}
+    short = {"RM": None, "GLDPC": "GLDPC", "Ag3": "Ag3", "Polar SCL8": "SCL8", "Polar ASCL128": "ASCL128"}
+
+    def kind(d):
+        return next(o for o in reversed(order) if d["decoder"].startswith(o))
+
+    data.sort(key=lambda d: (int(d["n"]), order.index(kind(d))))
     stats = [("mean", "Mean", "circle"), ("p99", "p99", "diamond"), ("p999", "p99.9", "x-thin")]
-    fig = make_subplots(rows=1, cols=2, shared_yaxes=True, horizontal_spacing=0.04,
-                        subplot_titles=["At the operating point (WER ≈ 10⁻⁴)",
-                                        "Worst case: pure noise, full iteration or copy budget"])
-    height = 640
+    height = 1160
+    fig = make_subplots(rows=2, cols=1, shared_xaxes=False, vertical_spacing=0.14,
+                        subplot_titles=["At the operating point (each decoder near its own WER 10⁻⁴)",
+                                        "Worst case: pure noise, full iteration, copy or list budget"])
     fig.update_layout(
         width=1200, height=height, template="plotly_white", paper_bgcolor="white", plot_bgcolor="white",
         font=dict(family=FONT, size=14, color=INK),
         title=dict(text="<b>Decode time per block: mean, p99 and p99.9, one thread</b><br>"
-                        f"<span style='font-size:13px;color:{MUTED}'>One Apple M3 Pro core, one block at a time. Maximum times (in realtime.csv) are left out: "
-                        "they include operating-system preemption and grow with the sample count. "
-                        "<br>Left: noisy codewords near WER 10⁻⁴. Right: pure noise at the same LLR scale, which makes "
-                        "GLDPC and Ag3 run all 50 iterations and the RM ensemble run every copy.</span>",
+                        f"<span style='font-size:13px;color:{MUTED}'>One Apple M3 Pro core, one block at a time, "
+                        "smallest of 6 repeats over the same blocks. Polar: AFF3CT v3.0.2 fast decoders, 5G "
+                        "construction (GA at n = 2048), timed per decode_siho call.<br>Pure noise makes GLDPC and "
+                        "Ag3 run all 50 iterations, the RM ensemble every copy, and ASCL128 its full L = 128 list.<br>"
+                        "Maximum times (in realtime.csv) are left out: they mostly measure operating-system "
+                        "preemption.</span>",
                    x=0.01, xanchor="left", y=1, yanchor="top", pad=dict(t=16), font=dict(size=20)),
-        margin=dict(l=80, r=24, t=170, b=110),
-        legend=dict(orientation="h", x=0.0, xanchor="left", yref="container", y=1 - 100 / height,
+        margin=dict(l=80, r=24, t=270, b=70),
+        legend=dict(orientation="h", x=0.0, xanchor="left", yref="container", y=1 - 150 / height,
                     yanchor="top", font=dict(size=13), entrywidth=0),
         hovermode="closest", hoverlabel=dict(font=dict(family=FONT, size=13)),
     )
     for a in fig.layout.annotations:
-        a.update(x=a.x - 0.25 + 0.012, xanchor="left", font=dict(size=15, color=INK))
+        a.update(x=0.012, xanchor="left", font=dict(size=15, color=INK))
     labels = []
     for d in data:
-        short = d["decoder"].split(" (")[0].replace("RM ensemble", "RM")
-        labels.append(f"{short}<br>({d['n']}, {d['k']})")
+        name = short[kind(d)] or d["decoder"].split(" (")[0].replace("RM ensemble", "RM")
+        labels.append(f"{name}<br>n = {d['n']}")
     seen = set()
-    for col, prefix in ((1, ""), (2, "noise_")):
+    for row, prefix in ((1, ""), (2, "noise_")):
         for d, lab in zip(data, labels):
-            fam = family[d["decoder"].split()[0]]
-            color = FAMILIES[fam][0]
+            fam = family[kind(d)]
+            color, dash, _ = FAMILIES[fam]
             vals = {key: float(d[f"{prefix}{key}_us"]) for key, _, _ in stats}
             fig.add_trace(go.Scatter(x=[lab, lab], y=[vals["mean"], vals["p999"]], mode="lines",
-                                     line=dict(color=color, width=3), opacity=0.45, showlegend=False,
-                                     hoverinfo="skip"), row=1, col=col)
+                                     line=dict(color=color, width=3, dash="dot" if dash != "solid" else "solid"),
+                                     opacity=0.45, showlegend=False, hoverinfo="skip"), row=row, col=1)
+            extra = (f"<br>noise accepted as valid: {d['noise_accepted']} of {d['noise_words']}" if prefix
+                     else f"<br>Eb/N0 {d['ebn0']} dB, {d['errors']} errors in {d['words']} blocks")
             for key, name, symbol in stats:
                 fig.add_trace(go.Scatter(
                     x=[lab], y=[vals[key]], mode="markers", name=fam, legendgroup=fam,
                     showlegend=key == "mean" and fam not in seen,
                     marker=dict(color=color, size=12 if key != "p999" else 13, symbol=symbol,
                                 line=dict(color="white" if symbol != "x-thin" else color, width=2)),
-                    hovertemplate=f"<b>{d['decoder']}</b><br>{name}: %{{y:,.1f}} µs<extra></extra>",
-                ), row=1, col=col)
+                    hovertemplate=f"<b>{d['decoder']}</b><br>{name}: %{{y:,.1f}} µs{extra}<extra></extra>",
+                ), row=row, col=1)
                 if key == "mean":
                     seen.add(fam)
     for key, name, symbol in stats:  # legend entries for the marker shapes
@@ -374,12 +388,12 @@ def realtime():
                                  marker=dict(color=MUTED, size=11, symbol=symbol,
                                              line=dict(color="white" if symbol != "x-thin" else MUTED, width=2))),
                       row=1, col=1)
-    fig.update_xaxes(gridcolor=GRID, linecolor=MUTED, color=MUTED, showline=True, tickfont=dict(size=12))
+    fig.update_xaxes(gridcolor=GRID, linecolor=MUTED, color=MUTED, showline=True, tickfont=dict(size=11),
+                     tickangle=0, categoryorder="array", categoryarray=labels)
     fig.update_yaxes(gridcolor=GRID, zeroline=False, linecolor=MUTED, color=MUTED, showline=True,
-                     type="log", exponentformat="power", dtick=1, minor=dict(showgrid=True, gridcolor="#f1f0ec"))
-    fig.update_yaxes(title_text="Decode time per block (µs)", col=1)
+                     type="log", exponentformat="power", dtick=1, minor=dict(showgrid=True, gridcolor="#f1f0ec"),
+                     title_text="Decode time per block (µs)")
     return fig
-
 
 def save(fig, name):
     html = os.path.join(OUT, f"{name}.html")

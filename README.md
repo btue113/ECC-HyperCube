@@ -86,26 +86,27 @@ The [results page](docs/RESULTS.md) also covers `Ag3LineCode`, a single `(512, 2
 
 ## Real-time behaviour
 
-Hardware and real-time receivers are sized for the slowest block, not the average one, and a decoder that returns a wrong answer silently costs more than one that says it failed. So each decoder is also measured on tail latency, worst case and error detection, one block at a time on one thread.
+Hardware and real-time receivers are sized for the slowest block, not the average one, and a decoder that returns a wrong answer silently costs more than one that says it failed. So every decoder, including AFF3CT's 5G polar decoders, is also measured on tail latency, worst case and error detection, one block at a time on one thread, each near its own WER `10⁻⁴`.
 
-[![Decode time per block, mean, p99 and max, at WER near 10⁻⁴ and on pure noise, for the RM ensemble, Hypercube GLDPC and Ag3](docs/wer/realtime.svg)](https://btue113.github.io/ECC-HyperCube/wer/realtime.html)
+[![Decode time per block, mean, p99 and p99.9, near WER 10⁻⁴ and on pure noise, for the RM ensemble, Hypercube GLDPC, Ag3 and 5G polar SCL8 and ASCL128 with CRC-11](docs/wer/realtime.svg)](https://btue113.github.io/ECC-HyperCube/wer/realtime.html)
 
-| Standard | RM ensemble (`8×4`; `16×4` at `n = 512`) | `HypercubeGldpc` (rate 1/2) | `Ag3LineCode` `(512, 223)` |
-| :--- | :--- | :--- | :--- |
-| Worst case (pure noise, p99.9) | 86 µs at `n = 128`, 200 µs at 256, **6.3 ms** at 512 | 179 µs at 512, 354 µs at 1024, 561 µs at 2048 | 317 µs |
-| p99 near WER `10⁻⁴` | 28 µs, 82 µs, 1.5 ms | 13 µs, 33 µs, 76 µs | 37 µs |
-| Work per block | Data-dependent: list sorting, early stops, more copies when uncertain | A fixed cost per iteration, at most 50 iterations | A fixed cost per iteration, at most 50 iterations |
-| Detects its own failures | **No:** it always returns a codeword | **Yes:** 0 undetected in about 30M words | **Mostly:** 1.3–3% of failures pass, through a correlation threshold |
-| Pure noise reported as valid | Always (it has no notion of failure) | 0 of 10,000 here, 0 in millions in [RESULTS](docs/RESULTS.md) | 0 of 5,000 here, 0 in 1M in [RESULTS](docs/RESULTS.md) |
-| Deterministic output | Yes (fixed relabelling seed) | Yes | Yes |
+| Decoder | `n` | Mean near `10⁻⁴` | p99.9 near `10⁻⁴` | Worst case (pure noise, p99.9) | Wrong answers that passed as valid | Pure noise accepted as valid | Work per block |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| RM ensemble `8×4` (`16×4` at 512) | 128 / 256 / 512 | 2.9 / 12 / 195 µs | 34 / 131 / 3,269 µs | 65 / 155 / 4,653 µs | all (30 of 30) | always | Data-dependent: list sorting, early stops |
+| `HypercubeGldpc`, rate 1/2 | 512 / 1024 / 2048 | 4.6 / 14 / 39 µs | 15 / 42 / 101 µs | 139 / 280 / 560 µs | 0 of 40 (0 in about 30M words in [RESULTS](docs/RESULTS.md)) | 0 of 10,000 | Fixed per iteration, at most 50 |
+| `Ag3LineCode` | 512 | 22 µs | 59 µs | 309 µs | 0 of 4 (1.3–3% in longer runs) | 0 of 5,000 | Fixed per iteration, at most 50 |
+| Polar `SCL8` + CRC-11 | 128 / 256 / 512 / 1024 / 2048 | 9.5 / 18 / 31 / 54 / 104 µs | 13 / 27 / 40 / 69 / 128 µs | 17 / 32 / 52 / 93 / 166 µs | 1 of 55 | 36 of 12,000 (0.3%) | Fixed: always 8 paths |
+| Polar `ASCL128` + CRC-11 | 128 / 256 / 512 / 1024 / 2048 | 1.4 / 2.2 / 3.7 / 6.9 / 13 µs | 25 / 39 / 65 / 61 / 108 µs | 0.54 / 1.0 / 1.8 / 3.3 / 6.7 ms | 17 of 47 (36%) | 777 of 12,000 (6.5%) | Data-dependent: 1 path, doubled up to 128 until the CRC passes |
 
-- **Pick by block size:** at `n ≤ 256` the RM ensemble's worst case stays at or under about 0.2 ms with the best error rate measured; from `n = 512` up, GLDPC has the bounded worst case and the built-in detection.
+- **Fastest on average: `ASCL128`,** at every size. But its worst case is a full 128-path decode, 0.5–6.7 ms and growing with `n`, and checking up to 255 candidates against an 11-bit CRC wears the CRC out: about a third of its wrong answers passed as valid, and it accepted 6.5% of pure-noise blocks.
+- **Shortest worst case: `SCL8`,** at every size. It always does the same work, so its worst case is within 1.8× of its mean, which is why hardware decoders use a fixed list. Its CRC is used 8 times per block, so it still accepts 0.3% of pure noise.
+- **`HypercubeGldpc`:** 2.7–6.7× faster than `SCL8` on average at about the same error rate (within 0.15 dB), with a worst case 2.7–3.4× `SCL8`'s and the only clean detection record here: no wrong answer and no noise block passed as valid, with no CRC.
+- **RM ensemble at `n ≤ 256`:** the best error rate measured, a worst case between `SCL8`'s and `ASCL128`'s (65 and 155 µs), and no detection. At `n = 512` its worst case is milliseconds.
 - **The iteration cap is a dial:** capping GLDPC or Ag3 at 20 iterations instead of 50 cuts the worst case about 2.5× (about 105 µs at `n = 1024`) and roughly doubles the word error rate at a fixed Eb/N0 (`(1024, 513)` at 2.5 dB: `1.1×10⁻⁴` instead of `5.5×10⁻⁵`). Pass it as `max_iters`.
 - **An outer CRC gives the RM ensemble detection, at the price of its rate:** with the CRC inside the message and checked on the output, every error was caught with CRC-8 or longer, but reaching WER `10⁻⁴` took 0.58 dB more at `(128, 64)` (CRC-8), 0.23 dB more at `(256, 163)` (CRC-8) and about 0.21 dB more at `(512, 256)` (CRC-11), which is close to the CRC's rate loss and about the size of the ensemble's lead over `ASCL128`.
 - **The ML certificate as a failure flag:** treating "not certified" as "maybe wrong" catches 81% of errors at `(128, 64)` with 5% false alarms, but flags 36% of correct blocks at `(256, 163)` and every block at `(512, 256)`.
-- **Polar reference:** AFF3CT's adaptive `ASCL128` decodes faster on average but has a worst case of a full `L = 128` decode; its largest measured times at `n = 512–1024` were 2.2–2.5 ms ([RESULTS](docs/RESULTS.md), 8 threads).
 
-Times are the smallest of 6 repeats over the same blocks, on a desktop in normal use; they move by about 15% between runs. The chart and table use p99.9 rather than the maximum, which mostly measures operating-system preemption and grows with the number of samples (maxima are in [`realtime.csv`](docs/wer/realtime.csv)). Reproduce with `REALTIME_REPEATS=6 cargo run --release --example realtime > docs/wer/realtime.csv`, then `python3 scripts/charts.py`. The iteration-cap, CRC and certificate figures are one-off runs (December 2026) not yet in a script.
+Times are the smallest of 6 repeats over the same blocks, on a desktop in normal use; they move by about 15% between runs. The chart and table use p99.9 rather than the maximum, which mostly measures operating-system preemption and grows with the number of samples (maxima are in [`realtime.csv`](docs/wer/realtime.csv)). Error counts near `10⁻⁴` are small (3–20 per point), so the detection columns are indicative. Polar: AFF3CT v3.0.2's fast `SCL` and fully adaptive `ASCL` decoders, 5G construction (Gaussian approximation at `n = 2048`), timed per `decode_siho` call. Reproduce with `REALTIME_REPEATS=6 cargo run --release --example realtime > docs/wer/realtime.csv`, then build [`scripts/aff3ct_realtime`](scripts/aff3ct_realtime/build.sh) and append its rows (`aff3ct_realtime 6 >> docs/wer/realtime.csv`, run from the AFF3CT checkout), then `python3 scripts/charts.py`. The iteration-cap, CRC and certificate figures are one-off runs (December 2026) not yet in a script.
 
 ## Why a hypercube?
 
