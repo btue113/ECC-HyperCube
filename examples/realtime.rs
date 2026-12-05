@@ -11,7 +11,9 @@
 //! a message that wasn't sent. Pure noise makes the iterative decoders run their full iteration
 //! budget and the RM ensemble run every copy, so its times are the worst case; `noise_accepted`
 //! counts noise blocks the decoder reported as valid. Word counts are set by `REALTIME_SCALE`
-//! (default 1.0).
+//! (default 1.0). Each configuration runs `REALTIME_REPEATS` times (default 3) over the same
+//! blocks, keeping the smallest value of each timing statistic. The operating points sit near WER `10⁻⁴` for each code. Maximum times include
+//! operating-system preemption, so they grow with the number of samples; p99.9 is the stable tail.
 use ecc_hypercube::{Ag3LineCode, GldpcRate, HypercubeGldpc, ReedMuller, RmScratch};
 use std::time::Instant;
 
@@ -75,6 +77,21 @@ fn stats(mut us: Vec<f64>) -> Stats {
     }
 }
 
+impl Stats {
+    /// Field-wise minimum: preemption only ever adds time, so over repeats of the same blocks the
+    /// smallest value of each statistic is the one least disturbed by the operating system.
+    fn min(self, o: Stats) -> Stats {
+        Stats {
+            mean: self.mean.min(o.mean),
+            p99: self.p99.min(o.p99),
+            p999: self.p999.min(o.p999),
+            max: self.max.min(o.max),
+        }
+    }
+}
+
+/// Decodes `words` noisy blocks and `noise_words` pure-noise blocks, `repeats` times over the same
+/// blocks (same seed), and keeps the field-wise minimum of the timing statistics.
 #[allow(clippy::too_many_arguments)]
 fn run(
     label: &str,
@@ -83,30 +100,42 @@ fn run(
     db: f64,
     words: usize,
     noise_words: usize,
+    repeats: usize,
     mut trial: Trial,
     seed: u64,
 ) {
-    let mut rng = Rng(seed | 1);
-    // a short warm-up so first-call allocation and cold caches don't set the maximum
-    for _ in 0..50 {
-        trial(&mut rng, false);
-    }
-    let (mut us, mut errors, mut undetected) = (Vec::with_capacity(words), 0u64, 0u64);
-    for _ in 0..words {
-        let (wrong, valid, t) = trial(&mut rng, false);
-        us.push(t);
-        if wrong {
-            errors += 1;
-            undetected += u64::from(valid);
+    let mut best: Option<(Stats, Stats)> = None;
+    let (mut errors, mut undetected, mut accepted) = (0u64, 0u64, 0u64);
+    for rep in 0..repeats {
+        let mut rng = Rng(seed | 1);
+        // a short warm-up so first-call allocation and cold caches don't set the maximum
+        for _ in 0..50 {
+            trial(&mut rng, false);
         }
+        let mut us = Vec::with_capacity(words);
+        for _ in 0..words {
+            let (wrong, valid, t) = trial(&mut rng, false);
+            us.push(t);
+            if rep == 0 && wrong {
+                errors += 1;
+                undetected += u64::from(valid);
+            }
+        }
+        let mut noise_us = Vec::with_capacity(noise_words);
+        for _ in 0..noise_words {
+            let (_, valid, t) = trial(&mut rng, true);
+            noise_us.push(t);
+            if rep == 0 {
+                accepted += u64::from(valid);
+            }
+        }
+        let (op, worst) = (stats(us), stats(noise_us));
+        best = Some(match best {
+            None => (op, worst),
+            Some((a, b)) => (a.min(op), b.min(worst)),
+        });
     }
-    let (mut noise_us, mut accepted) = (Vec::with_capacity(noise_words), 0u64);
-    for _ in 0..noise_words {
-        let (_, valid, t) = trial(&mut rng, true);
-        noise_us.push(t);
-        accepted += u64::from(valid);
-    }
-    let (op, worst) = (stats(us), stats(noise_us));
+    let (op, worst) = best.unwrap();
     println!(
         "\"{label}\",{n},{k},{db},{words},{:.2},{:.2},{:.2},{:.2},{errors},{undetected},{noise_words},{:.2},{:.2},{:.2},{:.2},{accepted}",
         op.mean, op.p99, op.p999, op.max, worst.mean, worst.p99, worst.p999, worst.max
@@ -118,7 +147,12 @@ fn main() {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(1.0);
-    let w = |x: f64| ((x * scale) as usize).max(100);
+    // at least 1,000 samples, so p99.9 is not just the maximum
+    let w = |x: f64| ((x * scale) as usize).max(1_000);
+    let repeats: usize = std::env::var("REALTIME_REPEATS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(3);
     println!(
         "decoder,n,k,ebn0,words,mean_us,p99_us,p999_us,max_us,errors,undetected,\
          noise_words,noise_mean_us,noise_p99_us,noise_p999_us,noise_max_us,noise_accepted"
@@ -128,8 +162,8 @@ fn main() {
     // returns a codeword, so every error is undetected and every noise block is "valid".
     for &(r, m, copies, db, words, noise) in &[
         (3u32, 7u32, 8usize, 3.5, 200_000.0, 5_000.0),
-        (4, 8, 8, 3.5, 100_000.0, 3_000.0),
-        (4, 9, 16, 2.5, 20_000.0, 300.0),
+        (4, 8, 8, 3.6, 100_000.0, 3_000.0),
+        (4, 9, 16, 2.7, 20_000.0, 1_000.0),
     ] {
         let rm = ReedMuller::new(r, m).unwrap();
         let (n, k) = (rm.block_len(), rm.message_len());
@@ -137,7 +171,12 @@ fn main() {
         let mut scratch = RmScratch::new();
         let trial: Trial = Box::new(move |rng, noise_only| {
             let msg: Vec<bool> = (0..k).map(|_| rng.next() & 1 == 1).collect();
-            let y = channel(&rm.encode(&msg).unwrap(), s, noise_only, rng);
+            let cw = if noise_only {
+                vec![false; n]
+            } else {
+                rm.encode(&msg).unwrap()
+            };
+            let y = channel(&cw, s, noise_only, rng);
             let t = Instant::now();
             let d = rm
                 .decode_soft_ensemble_checked_with_scratch(&y, 4, copies, &mut scratch)
@@ -152,6 +191,7 @@ fn main() {
             db,
             w(words),
             w(noise),
+            repeats,
             trial,
             0x52_4d00 + m as u64,
         );
@@ -159,9 +199,9 @@ fn main() {
 
     // Hypercube GLDPC, rate 1/2, 50 iterations.
     for &(n, db, words, noise) in &[
-        (512usize, 3.0, 200_000.0, 5_000.0),
-        (1024, 2.5, 200_000.0, 3_000.0),
-        (2048, 2.25, 100_000.0, 2_000.0),
+        (512usize, 2.95, 200_000.0, 5_000.0),
+        (1024, 2.45, 200_000.0, 3_000.0),
+        (2048, 2.1, 100_000.0, 2_000.0),
     ] {
         let code = HypercubeGldpc::new(n, GldpcRate::Rate1_2).unwrap();
         let k = code.message_len();
@@ -169,7 +209,12 @@ fn main() {
         let mut scratch = code.scratch();
         let trial: Trial = Box::new(move |rng, noise_only| {
             let msg: Vec<bool> = (0..k).map(|_| rng.next() & 1 == 1).collect();
-            let y: Vec<f32> = channel(&code.encode(&msg).unwrap(), s, noise_only, rng)
+            let cw = if noise_only {
+                vec![false; n]
+            } else {
+                code.encode(&msg).unwrap()
+            };
+            let y: Vec<f32> = channel(&cw, s, noise_only, rng)
                 .iter()
                 .map(|&v| v as f32)
                 .collect();
@@ -185,6 +230,7 @@ fn main() {
             db,
             w(words),
             w(noise),
+            repeats,
             trial,
             0x474c_0000 + n as u64,
         );
@@ -194,12 +240,17 @@ fn main() {
     {
         let code = Ag3LineCode::frob9_512();
         let (n, k) = (code.codeword_len(), code.message_len());
-        let db = 2.5;
+        let db = 2.45;
         let s = sigma(db, n, k);
         let mut scratch = code.scratch();
         let trial: Trial = Box::new(move |rng, noise_only| {
             let msg: Vec<bool> = (0..k).map(|_| rng.next() & 1 == 1).collect();
-            let y: Vec<f32> = channel(&code.encode(&msg).unwrap(), s, noise_only, rng)
+            let cw = if noise_only {
+                vec![false; n]
+            } else {
+                code.encode(&msg).unwrap()
+            };
+            let y: Vec<f32> = channel(&cw, s, noise_only, rng)
                 .iter()
                 .map(|&v| v as f32)
                 .collect();
@@ -215,6 +266,7 @@ fn main() {
             db,
             w(100_000.0),
             w(5_000.0),
+            repeats,
             trial,
             0x4167_3300,
         );

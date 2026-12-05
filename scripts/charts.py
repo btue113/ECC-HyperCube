@@ -325,7 +325,7 @@ def realtime():
     data = rows("realtime.csv")
     family = {"RM": "RM ensemble, fast (8×4; 16×4 at n = 512)", "GLDPC": "Hypercube GLDPC",
               "Ag3": "Ag3 (512, 223) line bundles"}
-    stats = [("mean", "Mean", "circle"), ("p99", "p99", "diamond"), ("max", "Max", "x-thin")]
+    stats = [("mean", "Mean", "circle"), ("p99", "p99", "diamond"), ("p999", "p99.9", "x-thin")]
     fig = make_subplots(rows=1, cols=2, shared_yaxes=True, horizontal_spacing=0.04,
                         subplot_titles=["At the operating point (WER ≈ 10⁻⁴)",
                                         "Worst case: pure noise, full iteration or copy budget"])
@@ -333,8 +333,9 @@ def realtime():
     fig.update_layout(
         width=1200, height=height, template="plotly_white", paper_bgcolor="white", plot_bgcolor="white",
         font=dict(family=FONT, size=14, color=INK),
-        title=dict(text="<b>Decode time per block: mean, p99 and max, one thread</b><br>"
-                        f"<span style='font-size:13px;color:{MUTED}'>One Apple M3 Pro core, one block at a time. "
+        title=dict(text="<b>Decode time per block: mean, p99 and p99.9, one thread</b><br>"
+                        f"<span style='font-size:13px;color:{MUTED}'>One Apple M3 Pro core, one block at a time. Maximum times (in realtime.csv) are left out: "
+                        "they include operating-system preemption and grow with the sample count. "
                         "<br>Left: noisy codewords near WER 10⁻⁴. Right: pure noise at the same LLR scale, which makes "
                         "GLDPC and Ag3 run all 50 iterations and the RM ensemble run every copy.</span>",
                    x=0.01, xanchor="left", y=1, yanchor="top", pad=dict(t=16), font=dict(size=20)),
@@ -347,7 +348,7 @@ def realtime():
         a.update(x=a.x - 0.25 + 0.012, xanchor="left", font=dict(size=15, color=INK))
     labels = []
     for d in data:
-        short = d["decoder"].split(" (")[0].replace("RM ensemble", "RM").replace("Ag3", "Ag3")
+        short = d["decoder"].split(" (")[0].replace("RM ensemble", "RM")
         labels.append(f"{short}<br>({d['n']}, {d['k']})")
     seen = set()
     for col, prefix in ((1, ""), (2, "noise_")):
@@ -355,14 +356,14 @@ def realtime():
             fam = family[d["decoder"].split()[0]]
             color = FAMILIES[fam][0]
             vals = {key: float(d[f"{prefix}{key}_us"]) for key, _, _ in stats}
-            fig.add_trace(go.Scatter(x=[lab, lab], y=[vals["mean"], vals["max"]], mode="lines",
+            fig.add_trace(go.Scatter(x=[lab, lab], y=[vals["mean"], vals["p999"]], mode="lines",
                                      line=dict(color=color, width=3), opacity=0.45, showlegend=False,
                                      hoverinfo="skip"), row=1, col=col)
             for key, name, symbol in stats:
                 fig.add_trace(go.Scatter(
                     x=[lab], y=[vals[key]], mode="markers", name=fam, legendgroup=fam,
                     showlegend=key == "mean" and fam not in seen,
-                    marker=dict(color=color, size=12 if key != "max" else 13, symbol=symbol,
+                    marker=dict(color=color, size=12 if key != "p999" else 13, symbol=symbol,
                                 line=dict(color="white" if symbol != "x-thin" else color, width=2)),
                     hovertemplate=f"<b>{d['decoder']}</b><br>{name}: %{{y:,.1f}} µs<extra></extra>",
                 ), row=1, col=col)
