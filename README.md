@@ -84,6 +84,29 @@ if !decision.converged { /* the decoder detected its own failure */ }
 
 The [results page](docs/RESULTS.md) also covers `Ag3LineCode`, a single `(512, 223)` code on the `8 × 8 × 8` cube that sits between the RM ensemble and GLDPC in error rate and speed.
 
+## Real-time behaviour
+
+Hardware and real-time receivers are sized for the slowest block, not the average one, and a decoder that returns a wrong answer silently costs more than one that says it failed. So each decoder is also measured on tail latency, worst case and error detection, one block at a time on one thread.
+
+[![Decode time per block, mean, p99 and max, at WER near 10⁻⁴ and on pure noise, for the RM ensemble, Hypercube GLDPC and Ag3](docs/wer/realtime.svg)](https://btue113.github.io/ECC-HyperCube/wer/realtime.html)
+
+| Standard | RM ensemble (`8×4`; `16×4` at `n = 512`) | `HypercubeGldpc` (rate 1/2) | `Ag3LineCode` `(512, 223)` |
+| :--- | :--- | :--- | :--- |
+| Worst case (pure noise, max) | 72 µs at `n = 128`, 169 µs at 256, **10 ms** at 512 | 150 µs at 512, 323 µs at 1024, 598 µs at 2048 | 403 µs |
+| p99 near WER `10⁻⁴` | 21 µs, 80 µs, 2.1 ms | 9 µs, 26 µs, 61 µs | 37 µs |
+| Work per block | Data-dependent: list sorting, early stops, more copies when uncertain | A fixed cost per iteration, at most 50 iterations | A fixed cost per iteration, at most 50 iterations |
+| Detects its own failures | **No:** it always returns a codeword | **Yes:** 0 undetected in about 30M words | **Mostly:** 1.3–3% of failures pass, through a correlation threshold |
+| Pure noise reported as valid | Always (it has no notion of failure) | 0 of 10,000 here, 0 in millions in [RESULTS](docs/RESULTS.md) | 0 of 5,000 here, 0 in 1M in [RESULTS](docs/RESULTS.md) |
+| Deterministic output | Yes (fixed relabelling seed) | Yes | Yes |
+
+- **Pick by block size:** at `n ≤ 256` the RM ensemble's worst case stays under 0.2 ms with the best error rate measured; from `n = 512` up, GLDPC has the bounded worst case and the built-in detection.
+- **The iteration cap is a dial:** capping GLDPC or Ag3 at 20 iterations instead of 50 cuts the worst case about 2.5× (about 105 µs at `n = 1024`) and roughly doubles the word error rate at a fixed Eb/N0 (`(1024, 513)` at 2.5 dB: `1.1×10⁻⁴` instead of `5.5×10⁻⁵`). Pass it as `max_iters`.
+- **An outer CRC gives the RM ensemble detection, at the price of its rate:** with the CRC inside the message and checked on the output, every error was caught with CRC-8 or longer, but reaching WER `10⁻⁴` took 0.58 dB more at `(128, 64)` (CRC-8), 0.23 dB more at `(256, 163)` (CRC-8) and about 0.21 dB more at `(512, 256)` (CRC-11), which is close to the CRC's rate loss and about the size of the ensemble's lead over `ASCL128`.
+- **The ML certificate as a failure flag:** treating "not certified" as "maybe wrong" catches 81% of errors at `(128, 64)` with 5% false alarms, but flags 36% of correct blocks at `(256, 163)` and every block at `(512, 256)`.
+- **Polar reference:** AFF3CT's adaptive `ASCL128` decodes faster on average but has a worst case of a full `L = 128` decode; its largest measured times at `n = 512–1024` were 2.2–2.5 ms ([RESULTS](docs/RESULTS.md), 8 threads).
+
+Max times include operating-system scheduling noise. Reproduce the chart's data with `cargo run --release --example realtime > docs/wer/realtime.csv`, then `python3 scripts/charts.py`. The iteration-cap, CRC and certificate figures are one-off runs (December 2026) not yet in a script.
+
 ## Why a hypercube?
 
 Starting from the hypercube instead of finite fields or generator matrices turns each idea into a picture: halving a cube is the polar butterfly, tilting checks into lines gives the Euclidean-geometry codes, and grouping bits into small cubes two ways gives GLDPC. The [blog series](#history) walks through it, and the [results page](docs/RESULTS.md#learn-coding-theory-on-one-shape) maps every stage to its source file.

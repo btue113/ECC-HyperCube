@@ -12,6 +12,7 @@ that size can do, on BPSK/AWGN for the soft charts and on the BSC for the hard o
 
 Data:
     wer.csv, latency.csv        soft decoding (scripts/wer_curves.py measure / measure-latency)
+    realtime.csv                tail latency and worst case (cargo run --release --example realtime)
     eg_wer.csv, eg_latency.csv  hard decoding (scripts/eg_curves.py measure / measure-latency)
 """
 import csv
@@ -319,6 +320,66 @@ def hard(value_key, title, subtitle, y_title, with_limit):
     return fig
 
 
+def realtime():
+    """Tail latency and worst case, one block at a time on one thread (examples/realtime.rs)."""
+    data = rows("realtime.csv")
+    family = {"RM": "RM ensemble, fast (8×4; 16×4 at n = 512)", "GLDPC": "Hypercube GLDPC",
+              "Ag3": "Ag3 (512, 223) line bundles"}
+    stats = [("mean", "Mean", "circle"), ("p99", "p99", "diamond"), ("max", "Max", "x-thin")]
+    fig = make_subplots(rows=1, cols=2, shared_yaxes=True, horizontal_spacing=0.04,
+                        subplot_titles=["At the operating point (WER ≈ 10⁻⁴)",
+                                        "Worst case: pure noise, full iteration or copy budget"])
+    height = 640
+    fig.update_layout(
+        width=1200, height=height, template="plotly_white", paper_bgcolor="white", plot_bgcolor="white",
+        font=dict(family=FONT, size=14, color=INK),
+        title=dict(text="<b>Decode time per block: mean, p99 and max, one thread</b><br>"
+                        f"<span style='font-size:13px;color:{MUTED}'>One Apple M3 Pro core, one block at a time. "
+                        "<br>Left: noisy codewords near WER 10⁻⁴. Right: pure noise at the same LLR scale, which makes "
+                        "GLDPC and Ag3 run all 50 iterations and the RM ensemble run every copy.</span>",
+                   x=0.01, xanchor="left", y=1, yanchor="top", pad=dict(t=16), font=dict(size=20)),
+        margin=dict(l=80, r=24, t=170, b=110),
+        legend=dict(orientation="h", x=0.0, xanchor="left", yref="container", y=1 - 100 / height,
+                    yanchor="top", font=dict(size=13), entrywidth=0),
+        hovermode="closest", hoverlabel=dict(font=dict(family=FONT, size=13)),
+    )
+    for a in fig.layout.annotations:
+        a.update(x=a.x - 0.25 + 0.012, xanchor="left", font=dict(size=15, color=INK))
+    labels = []
+    for d in data:
+        short = d["decoder"].split(" (")[0].replace("RM ensemble", "RM").replace("Ag3", "Ag3")
+        labels.append(f"{short}<br>({d['n']}, {d['k']})")
+    seen = set()
+    for col, prefix in ((1, ""), (2, "noise_")):
+        for d, lab in zip(data, labels):
+            fam = family[d["decoder"].split()[0]]
+            color = FAMILIES[fam][0]
+            vals = {key: float(d[f"{prefix}{key}_us"]) for key, _, _ in stats}
+            fig.add_trace(go.Scatter(x=[lab, lab], y=[vals["mean"], vals["max"]], mode="lines",
+                                     line=dict(color=color, width=3), opacity=0.45, showlegend=False,
+                                     hoverinfo="skip"), row=1, col=col)
+            for key, name, symbol in stats:
+                fig.add_trace(go.Scatter(
+                    x=[lab], y=[vals[key]], mode="markers", name=fam, legendgroup=fam,
+                    showlegend=key == "mean" and fam not in seen,
+                    marker=dict(color=color, size=12 if key != "max" else 13, symbol=symbol,
+                                line=dict(color="white" if symbol != "x-thin" else color, width=2)),
+                    hovertemplate=f"<b>{d['decoder']}</b><br>{name}: %{{y:,.1f}} µs<extra></extra>",
+                ), row=1, col=col)
+                if key == "mean":
+                    seen.add(fam)
+    for key, name, symbol in stats:  # legend entries for the marker shapes
+        fig.add_trace(go.Scatter(x=[None], y=[None], mode="markers", name=name,
+                                 marker=dict(color=MUTED, size=11, symbol=symbol,
+                                             line=dict(color="white" if symbol != "x-thin" else MUTED, width=2))),
+                      row=1, col=1)
+    fig.update_xaxes(gridcolor=GRID, linecolor=MUTED, color=MUTED, showline=True, tickfont=dict(size=12))
+    fig.update_yaxes(gridcolor=GRID, zeroline=False, linecolor=MUTED, color=MUTED, showline=True,
+                     type="log", exponentformat="power", dtick=1, minor=dict(showgrid=True, gridcolor="#f1f0ec"))
+    fig.update_yaxes(title_text="Decode time per block (µs)", col=1)
+    return fig
+
+
 def save(fig, name):
     html = os.path.join(OUT, f"{name}.html")
     fig.write_html(html, include_plotlyjs="cdn", full_html=True,
@@ -337,6 +398,7 @@ def main():
     save(gldpc_overview(), "gldpc_overview")
     save(eg_overview(), "eg_overview")
     save(soft_latency(), "latency_curves")
+    save(realtime(), "realtime")
     save(hard("wer", "Hard decision: EgCyclic vs. equal-rate BCH, binary symmetric channel",
               "Word error rate vs. bit flip rate, single-block decoding. BCH: exact tail P(errors > t) of the "
               "two equal-rate BCH codes just below and above EgCyclic's rate.<br>Dashed grey: finite-length "
