@@ -26,7 +26,7 @@ cargo add ecc-hypercube
 [![Word error rate and single-thread decode time vs. bit flip rate for EgCyclic and equal-rate BCH codes at n = 255, 1023 and 4095](docs/wer/eg_overview.svg)](https://btue113.github.io/ECC-HyperCube/wer/eg_overview.html)
 
 - **Fewer failures:** 1.5–2× lower word error rate than equal-rate BCH at `n = 255`, and 3.5–24× lower at `n = 1023` and `4095`.
-- **Faster:** 1.1–2.6× faster than the Linux kernel's `lib/bch.c` on noisy blocks (bottom row), using 64–256 bytes of tables and no heap allocation. At `n = 4095` above 1.25% flips (WER above `10⁻²`) the kernel decoder is faster.
+- **Faster:** 1.2–2.6× faster than the Linux kernel's `lib/bch.c` on noisy blocks (bottom row), using 64–256 bytes of tables and no heap allocation. At `n = 4095` above 1.25% flips (WER above `10⁻²`) the kernel decoder is faster.
 - **Knows when it failed** at `n ≥ 1023`: 1 undetected wrong word out of 7,715 failures.
 - **Trade-offs:** three fixed rates (68.6%, 76.3%, 82.2%). At `n = 255` a lower-rate BCH code wins below a word error rate of about `10⁻⁶`, and the kernel decoder is faster on error-free blocks.
 

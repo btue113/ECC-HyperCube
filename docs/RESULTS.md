@@ -35,19 +35,19 @@ The visual walkthroughs live in the [blog series](../README.md#history) *Error c
 | Code (rate, shift table) | Flip rate | Equal-rate BCH WER (`t₁` / `t₂`) | **`EgCyclic` WER** | **1-blk `EgCyclic`** | 1-blk Linux `lib/bch.c` (`t₁`) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | **`EG(2, 16)` (255, 175)**<br>68.6%, 64 B<br>*BCH (179, t=10) / (171, t=11)* | 0.00% | 0% / 0% | **0%** | 1,806 Mbps | **4,513 Mbps** |
-| | 1.00% | 6.4×10⁻⁵ / 1.3×10⁻⁵ | **8.5×10⁻⁶** *(17/2M)* | **388 Mbps** | 353 Mbps |
-| | 1.50% | 1.8×10⁻³ / 5.5×10⁻⁴ | **3.3×10⁻⁴** | **326 Mbps** | 243 Mbps |
-| | 2.00% | 1.5×10⁻² / 5.8×10⁻³ | **3.1×10⁻³** | **267 Mbps** | 187 Mbps |
-| | 2.50% | 5.8×10⁻² / 2.8×10⁻² | **1.4×10⁻²** | **192 Mbps** | 147 Mbps |
+| | 1.00% | 6.4×10⁻⁵ / 1.3×10⁻⁵ | **8.5×10⁻⁶** *(17/2M)* | **408 Mbps** | 353 Mbps |
+| | 1.50% | 1.8×10⁻³ / 5.5×10⁻⁴ | **3.3×10⁻⁴** | **331 Mbps** | 243 Mbps |
+| | 2.00% | 1.5×10⁻² / 5.8×10⁻³ | **3.1×10⁻³** | **261 Mbps** | 187 Mbps |
+| | 2.50% | 5.8×10⁻² / 2.8×10⁻² | **1.4×10⁻²** | **201 Mbps** | 147 Mbps |
 | **`EG(2, 32)` (1023, 781)**<br>76.3%, 128 B<br>*BCH (788, t=24) / (778, t=25)* | 0.00% | 0% / 0% | **0%** | 3,032 Mbps | **3,564 Mbps** |
-| | 1.00% | 6.0×10⁻⁵ / 2.3×10⁻⁵ | **5.0×10⁻⁷** *(1/2M)* | **416 Mbps** | 164 Mbps |
-| | 1.50% | 1.4×10⁻² / 7.7×10⁻³ | **6.0×10⁻⁴** | **294 Mbps** | 117 Mbps |
-| | 2.00% | 1.8×10⁻¹ / 1.3×10⁻¹ | **2.4×10⁻²** | **120 Mbps** | 76 Mbps |
+| | 1.00% | 6.0×10⁻⁵ / 2.3×10⁻⁵ | **5.0×10⁻⁷** *(1/2M)* | **419 Mbps** | 164 Mbps |
+| | 1.50% | 1.4×10⁻² / 7.7×10⁻³ | **6.0×10⁻⁴** | **286 Mbps** | 117 Mbps |
+| | 2.00% | 1.8×10⁻¹ / 1.3×10⁻¹ | **2.4×10⁻²** | **111 Mbps** | 76 Mbps |
 | **`EG(2, 64)` (4095, 3367)**<br>82.2%, 256 B<br>*BCH (3369, t=61) / (3357, t=62)* | 0.00% | 0% / 0% | **0%** | 3,441 Mbps | **3,618 Mbps** |
-| | 1.00% | 1.2×10⁻³ / 7.8×10⁻⁴ | **3.2×10⁻⁵** *(16/500k)* | **209 Mbps** | 85 Mbps |
-| | 1.25% | 7.7×10⁻² / 5.9×10⁻² | **6.6×10⁻³** | **116 Mbps** | 61 Mbps |
+| | 1.00% | 1.2×10⁻³ / 7.8×10⁻⁴ | **3.2×10⁻⁵** *(16/500k)* | **210 Mbps** | 85 Mbps |
+| | 1.25% | 7.7×10⁻² / 5.9×10⁻² | **6.6×10⁻³** | **104 Mbps** | 61 Mbps |
 
-- **Speed & footprint:** Single-block `EgCyclic::decode_packed` allocates zero heap memory (even on hard blocks) and uses 64–256 B of shift offsets. On noisy blocks it is **1.1–2.6× faster** than the Linux kernel's `lib/bch.c` (table above); the kernel decoder is faster on error-free blocks (one syndrome pass, 0.04–0.93 µs) and at `n = 4095` above 1.25% flips. It is **3.6–36× faster** than AFF3CT's algebraic BCH decoder (`5.7–6.6 µs` at `n = 255`, `48–57 µs` at `n = 1023`, `547–610 µs` at `n = 4095`) and 40–700× faster than AFF3CT's own LDPC decoders on the same EG code (next bullet).
+- **Speed & footprint:** Single-block `EgCyclic::decode_packed` allocates zero heap memory (even on hard blocks) and uses 64–256 B of shift offsets. On noisy blocks it is **1.2–2.6× faster** than the Linux kernel's `lib/bch.c` (table above); the kernel decoder is faster on error-free blocks (one syndrome pass, 0.04–0.93 µs) and at `n = 4095` above 1.25% flips. It is **3.6–36× faster** than AFF3CT's algebraic BCH decoder (`5.7–6.6 µs` at `n = 255`, `48–57 µs` at `n = 1023`, `547–610 µs` at `n = 4095`) and 40–700× faster than AFF3CT's own LDPC decoders on the same EG code (next bullet).
 - **Standard-tool reference on the same code:** AFF3CT v3.0.2's LDPC decoders run on the exact `EG(2, 2^s)` parity-check matrices ([`scripts/eg_alist.py`](../scripts/eg_alist.py), [`scripts/aff3ct_eg.sh`](../scripts/aff3ct_eg.sh); data [`docs/wer/aff3ct_eg.csv`](wer/aff3ct_eg.csv)). At `n = 255` its belief propagation (SPA, 50 iterations) reaches 1.0–1.7× lower WER than `EgCyclic` (e.g. `2.1×10⁻⁴` vs. `3.3×10⁻⁴` at 1.5%) at 28–52 µs per block. At `n = 1023` and `4095` `EgCyclic` has the lower WER wherever WER is below about `10⁻²` (`6.0×10⁻⁴` vs. `1.3×10⁻³` at 1.5% and `n = 1023`; `3.2×10⁻⁵` vs. `7.0×10⁻⁴` at 1% and `n = 4095`); at the highest flip rates SPA is slightly lower (`2.0×10⁻²` vs. `2.4×10⁻²` at 2% and `n = 1023`; `8.7×10⁻²` vs. `1.25×10⁻¹` at 1.5% and `n = 4095`). AFF3CT's weighted bit flipping (MWBF) matches `EgCyclic`'s WER at `n ≤ 1023` and falls well behind at `n = 4095`.
 - **Failure detection & tradeoffs:** At `n = 1023` and `4095`, the `< 1.25·q` flip cap left only **1 undetected wrong codeword out of 7,715 uncorrectable blocks** (~5.9M blocks decoded); all the others returned `converged = false` with the input unchanged. At `n = 255` (`d_min = 17`), ~25% of bad blocks land on a closer wrong codeword (`converged = true` guarantees a *valid* codeword, not necessarily the sent one past `t = q/2`). Native rates are fixed to `1 − (3/4)^s` (`68.6%`, `76.3%`, `82.2%`).
 - **Very low WER, where BCH's guaranteed correction matters:** measured with the standard method of Xiao & Banihashemi (2007): decode random error patterns of each weight `w` (up to 20M per weight), measure the failure rate `f(w)`, and compute `WER(p) = Σ C(n, w) pʷ (1 − p)ⁿ⁻ʷ f(w)` against BCH's exact tail ([`examples/eg_weight.rs`](../examples/eg_weight.rs), [`scripts/eg_lowwer.py`](../scripts/eg_lowwer.py); data [`docs/wer/eg_weight.csv`](wer/eg_weight.csv)). Weights with no observed failure are bounded at `3/N` (95%).

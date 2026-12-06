@@ -2,6 +2,7 @@
 # Time the Linux kernel's BCH decoder (lib/bch.c) on one thread at the README's flip rates.
 #
 #   scripts/linux_bch/run.sh [kernel tag, default v6.12]
+#   scripts/linux_bch/run.sh <kernel tag> <m> <t> <flip rate %>...   (one custom code instead)
 #
 # lib/bch.c is GPL-2.0 and is NOT part of this repository: it is downloaded into a temporary
 # directory, compiled unmodified with the userspace shims in compat.h, and deleted afterwards.
@@ -20,6 +21,11 @@ echo '#include "../compat.h"' > "$TMP/asm/byteorder.h"
 case $(uname -m) in arm64|aarch64) CFLAGS="-O3 -mcpu=native" ;; *) CFLAGS="-O3 -march=native" ;; esac
 cc $CFLAGS -w -I"$TMP" -c "$TMP/bch.c" -o "$TMP/bch.o"
 cc $CFLAGS -I"$TMP" "$HERE/bench.c" "$TMP/bch.o" -o "$TMP/bench"
+if [ $# -gt 1 ]; then
+  shift
+  "$TMP/bench" "$@"
+  exit 0
+fi
 # m, t pairs bracketing EgCyclic's rate at n = 255, 1023, 4095; flip rates in percent.
 "$TMP/bench" 8 10 0 1.0 1.25 1.5 1.75 2.0 2.25 2.5
 "$TMP/bench" 8 11 1.0 1.25 1.5 1.75 2.0 2.25 2.5
