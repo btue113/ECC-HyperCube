@@ -1,0 +1,122 @@
+# Where each code stands
+
+A summary of every measurement in [RESULTS.md](RESULTS.md), and what it adds up to: where each code in this crate is the right choice, where it is not, and what is still unmeasured. Numbers are from December 2026. The baselines are the 5G polar decoders in [AFF3CT](https://aff3ct.github.io/) v3.0.2 (`SCL8` and `ASCL128`, each with CRC-11) for soft decoding, and the Linux kernel's `lib/bch.c` for hard decoding.
+
+**Read every time here as software on one CPU core** (Apple M3 Pro), with both sides run the same way. Hardware polar list decoders are about 100× faster than the software `SCL8` below, and no hardware version of these decoders exists. Times move by about ±15% between runs.
+
+## The short version
+
+| Use | Code | Why |
+| :--- | :--- | :--- |
+| Hard decisions, `n` = 255–4095 | `EgCyclic` | Lower WER than equal-rate BCH, faster than `lib/bch.c` on noisy blocks, under 1 KB of tables, no allocation |
+| Short soft blocks, `n ≤ 256` | RM ensemble | Closest to the limit of anything measured; needs no noise estimate |
+| Medium soft blocks, `n` = 512–2048 | `HypercubeGldpc` | Lowest p99.9 decode time, no wrong answer ever passed as valid, no allocation |
+
+The last row is established against polar codes only. At these lengths the incumbent for data channels is LDPC (5G NR, WiFi, DVB), which has not been measured yet.
+
+## Soft decoding at WER 10⁻⁴
+
+Each decoder at its own WER `10⁻⁴` point: distance from the finite-length limit (the normal approximation for the same `(n, k)`), and decode time per word, one word at a time on one core ([Pareto chart](RESULTS.md#cost-against-distance-to-the-limit), [`pareto.csv`](wer/pareto.csv)).
+
+| `(n, k)` | Decoder | From the limit | Mean | p99.9 |
+| :--- | :--- | ---: | ---: | ---: |
+| (128, 64) | RM ensemble `32×8` | **0.58 dB** | 2.8 µs | 29 µs |
+| | RM ensemble `8×4` | 0.60 dB | 2.3 µs | 19 µs |
+| | Polar `ASCL128` | 0.72 dB | **1.3 µs** | 24 µs |
+| | Polar `SCL8` | 1.18 dB | 9.6 µs | **15 µs** |
+| (256, 163) | RM ensemble `32×8` | **0.57 dB** | 15 µs | 157 µs |
+| | RM ensemble `8×4` | 0.89 dB | 6.8 µs | 59 µs |
+| | Polar `ASCL128` | 0.84 dB | **2.3 µs** | 40 µs |
+| | Polar `SCL8` | 1.07 dB | 17 µs | **24 µs** |
+| (512, 256) | RM ensemble `32×8` | **0.73 dB** | 240 µs | 4,694 µs |
+| | RM ensemble `16×4` | 0.97 dB | 101 µs | 1,631 µs |
+| | `HypercubeGldpc` (512, 257) | 1.21 dB | 4.9 µs | **15 µs** |
+| | Polar `ASCL128` | 0.86 dB | **3.9 µs** | 69 µs |
+| | Polar `SCL8` | 1.07 dB | 30 µs | 39 µs |
+| (1024, 513) | `HypercubeGldpc` | 1.12 dB | 15 µs | **46 µs** |
+| | Polar `ASCL128` | **1.00 dB** | **7.3 µs** | 62 µs |
+| | Polar `SCL8` | 1.10 dB | 57 µs | 68 µs |
+| (2048, 1025) | `HypercubeGldpc` | 1.07 dB | 41 µs | **107 µs** |
+| | Polar `ASCL128` | **1.01 dB** | **14 µs** | 127 µs |
+| | Polar `SCL8` | 1.10 dB | 110 µs | 126 µs |
+
+## Worst case and error detection
+
+One block at a time, on pure noise (the worst case: every iteration, copy or list path runs), and how often a wrong answer passes as valid ([real-time behaviour](RESULTS.md#real-time-behaviour)).
+
+| Decoder | `n` | Worst case (pure noise, p99.9) | Wrong answers passed as valid | Pure noise accepted |
+| :--- | :--- | :--- | :--- | :--- |
+| RM ensemble `8×4` (`16×4` at 512) | 128 / 256 / 512 | 36 / 67 / 2,293 µs | all (no detection) | always |
+| `HypercubeGldpc` | 512 / 1024 / 2048 | 139 / 280 / 560 µs | **0** (0 in 1.17×10⁹ words of the floor runs) | **0 of 10,000** |
+| Polar `SCL8` + CRC-11 | 128 – 2048 | **17 – 166 µs** | 1 of 55 | 0.3% |
+| Polar `ASCL128` + CRC-11 | 128 – 2048 | 0.54 – 6.7 ms | 17 of 47 (36%) | 6.5% |
+
+## 1. `HypercubeGldpc` (n = 512, 1024, 2048)
+
+The strongest systems code here, against polar.
+
+- **Fastest at p99.9 from `n = 512` up:** 15 / 46 / 107 µs, against 39 / 68 / 126 µs for `SCL8` and 69 / 62 / 127 µs for `ASCL128`. On average it is 2.7–6.1× faster than `SCL8`. `ASCL128` is still faster on average (3.9–14 µs).
+- **Detection without a CRC:** 0 wrong answers passed as valid in 1.17×10⁹ words (down to WER `2.3×10⁻⁸`), and 0 of 10,000 pure-noise blocks accepted.
+- **Embedded fit:**
+  - 0 allocations per decode.
+  - 8 / 16 / 32 KB of scratch, plus 27 / 70 / 205 KB of tables.
+  - `f32` throughout, and `Send + Sync` without `std`.
+  - 5–6-bit input costs ≤ 0.02 dB, and 4-bit input 0.06 dB. Only the input was quantized: the decoder still computes in float.
+- **Distance from the limit:** 1.07–1.21 dB. That is within 0.14 dB of `SCL8`, and 0.06–0.35 dB behind `ASCL128`.
+- **Error floor** ([details](RESULTS.md#error-floor-gldpc)):
+  - The slope flattens below about `10⁻⁶`, which puts a floor near `10⁻⁷`–`10⁻⁸`.
+  - Floor failures leave 11–20 wrong bits and never converge. That looks like trapping sets, but the sets have not been identified.
+  - Every failure is detected, so retransmission handles them. Going much lower without retransmission would mean breaking those structures or post-processing unconverged blocks.
+- **Needs a noise estimate within about ±3 dB** ([details](RESULTS.md#wrong-noise-estimate)):
+  - At ±3 dB the WER `10⁻⁴` point moves by +0.13 to +0.43 dB.
+  - Over-confident by 6 dB it costs about +1.4 dB; under-confident by 6 dB, +2.3 dB.
+  - There are still no silent errors at any mismatch.
+  - A per-block blind scale estimate is the obvious fix; it is untested.
+
+## 2. RM ensemble (n = 128, 256)
+
+The best short-block coding gain measured. Which configuration you run decides whether you also get speed.
+
+- **`32×8`, closest to the limit:**
+  - At (128, 64), 95–100% of its errors are ones a maximum-likelihood decoder would also make, so the decoder is effectively ML and its 0.58 dB to the limit belongs to the code ([ML bound](RESULTS.md#code-loss-or-decoder-loss-an-ml-lower-bound-for-rm)). It is 0.60 dB ahead of `SCL8` and 0.13 dB ahead of `ASCL128`.
+  - At (256, 163) it is 0.57 dB from the limit and within about 0.1 dB of ML (59–74% of its errors are ML errors), at 15 µs mean and 157 µs p99.9.
+- **`8×4`, fast:**
+  - At (128, 64) it still beats both polar decoders on distance (0.60 dB) and is 4.3× faster than `SCL8` on average.
+  - At (256, 163) it is 2.5× faster than `SCL8`, but 0.89 dB from the limit, slightly behind `ASCL128` (0.84 dB).
+  - So "closest to the limit and fast" holds together only at `n = 128`. At 256 you choose.
+- **Robustness:**
+  - Unaffected by a wrong noise estimate: its min-sum arithmetic ignores LLR scale (measured at (128, 64)).
+  - ≤ 0.04 dB lost at 5–6-bit input.
+  - Pure-noise worst case 36 / 67 µs: about 15× shorter than `ASCL128`'s, about 2× longer than `SCL8`'s.
+- **Limits:**
+  - **No error detection.** An outer CRC-8 catches every error, but costs 0.58 dB at `n = 128` (more than its lead over `ASCL128`) and 0.23 dB at `n = 256` (about its lead).
+  - **Allocates during decode:** 35–42 allocations and up to 8.2 KB of heap per decode at `n ≤ 256`, and 1,388 allocations at `n = 512` ([footprint](RESULTS.md#memory-footprint)).
+  - **`n = 512`:** only 3 of 292 errors are ML errors, which strongly suggests most of the 0.73 dB gap is decoder loss rather than the code's. It also costs 0.10–0.24 ms on average and 1.6–4.7 ms at p99.9. `n = 256` is the practical ceiling today.
+
+## 3. `EgCyclic` (n = 255, 1023, 4095)
+
+A clear win over hard-decision BCH where its rates fit ([hard-decision results](RESULTS.md#hard-decision-results-egcyclic-vs-equal-rate-bch)).
+
+- **Error rate:** 1.5–2× lower WER than equal-rate BCH at `n = 255`, and 3.5–24× lower at `n = 1023` and 4095.
+- **Speed:** 1.2–2.6× faster than Linux `lib/bch.c` on noisy blocks. The kernel decoder wins on error-free blocks, and at `n = 4095` above 1.25% flipped bits.
+- **Footprint:** 104–776 B of tables, no scratch, 0 allocations, integer bit operations only, works without `std`.
+- **Detection:** at `n ≥ 1023`, 1 undetected error in 7,715 failures. At `n = 255`, about 25% of failures land on a wrong codeword.
+- **Constraint:** three fixed sizes and rates (68.6%, 76.3%, 82.2%).
+
+## Set aside: `Ag3LineCode` (512, 223)
+
+An affine-line LDPC code on the `8 × 8 × 8` cube over `GF(8)`, removed before 0.6.0. It reached 0.89 dB from the limit with a 59 µs p99.9, needed no noise estimate and decoded without allocating, but it had no clear win: `ASCL128` matched its distance at 6× less mean time, GLDPC was 4.6× faster with clean detection (Ag3 left 1.3–3% of failures undetected), and the construction exists only at `n = 512`. Code and data: tag [`ag3-final`](https://github.com/btue113/ECC-HyperCube/tree/ag3-final).
+
+## What these results do not cover
+
+- **LDPC.** At `n` = 512–2048 the standard codes are LDPC (5G NR, WiFi, DVB). Until they are measured, GLDPC's place is established against polar only.
+- **Hardware.** Every time is software. The detection, noise-acceptance, quantization and noise-estimate results hold on any platform; the times compare algorithms in software.
+- **Fixed-point decoders.** Only the input was quantized; the decoders' internal message widths are a separate question.
+- **One machine, single runs.** Times move by about ±15%; error counts near `10⁻⁴` are small (1–20 per point in the real-time runs), so detection rates there are indicative.
+
+## Next steps, in order
+
+1. **Blind noise-scale estimate for `HypercubeGldpc`:** opt-in, from moments of the block's own LLRs (e.g. Pauluzzi & Beaulieu, 2000). `examples/mismatch.rs` already measures the effect: the estimate must remove the ±6 dB losses and cost nothing at Δ = 0.
+2. **Zero-allocation RM decoding:** move every per-decode buffer into `RmScratch`. Profile allocations by call site first: the buffers in `src/cube_code.rs` cover `n ≤ 256`, but cannot explain 1,388 allocations at `n = 512`.
+3. **An LDPC baseline at `n` = 512–2048:** decides whether GLDPC's place holds.
+4. **The GLDPC floor:** record the positions of the stuck bits to see whether the same small structures recur, then try an interleaver change (which changes the code and needs every GLDPC result re-measured) or post-processing of unconverged blocks.

@@ -18,7 +18,7 @@ cargo add ecc-hypercube
 cargo add ecc-hypercube --no-default-features   # no_std + alloc, Rust 1.84+
 ```
 
-All times below are software on one Apple M3 Pro core, against reference decoders run the same way (AFF3CT, the Linux kernel's `lib/bch.c`). Dedicated hardware is far faster: ASIC polar list decoders are about 100× faster than the software `SCL8` timed here. **[Full results →](docs/RESULTS.md)**
+All times below are software on one Apple M3 Pro core, against reference decoders run the same way (AFF3CT, the Linux kernel's `lib/bch.c`). Dedicated hardware is far faster: ASIC polar list decoders are about 100× faster than the software `SCL8` timed here. **[Full results →](docs/RESULTS.md)** · **[Where each code stands →](docs/ASSESSMENT.md)**
 
 ## `EgCyclic`: where BCH is used today
 
