@@ -94,7 +94,7 @@ Hardware and real-time receivers are sized for the slowest block, not the averag
 
 | Decoder | `n` | Mean near `10⁻⁴` | p99.9 near `10⁻⁴` | Worst case (pure noise, p99.9) | Wrong answers that passed as valid | Pure noise accepted as valid | Work per block |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| RM ensemble `8×4` (`16×4` at 512) | 128 / 256 / 512 | 2.9 / 12 / 195 µs | 34 / 131 / 3,269 µs | 65 / 155 / 4,653 µs | all (30 of 30) | always | Data-dependent: list sorting, early stops |
+| RM ensemble `8×4` (`16×4` at 512) | 128 / 256 / 512 | 2.2 / 6.6 / 98 µs | 18 / 56 / 1,578 µs | 36 / 67 / 2,293 µs | all (30 of 30) | always | Data-dependent: list sorting, early stops |
 | `HypercubeGldpc`, rate 1/2 | 512 / 1024 / 2048 | 4.6 / 14 / 39 µs | 15 / 42 / 101 µs | 139 / 280 / 560 µs | 0 of 40 (0 in about 30M words in [RESULTS](docs/RESULTS.md)) | 0 of 10,000 | Fixed per iteration, at most 50 |
 | `Ag3LineCode` | 512 | 22 µs | 59 µs | 309 µs | 0 of 4 (1.3–3% in longer runs) | 0 of 5,000 | Fixed per iteration, at most 50 |
 | Polar `SCL8` + CRC-11 | 128 / 256 / 512 / 1024 / 2048 | 9.5 / 18 / 31 / 54 / 104 µs | 13 / 27 / 40 / 69 / 128 µs | 17 / 32 / 52 / 93 / 166 µs | 1 of 55 | 36 of 12,000 (0.3%) | Fixed: always 8 paths |
@@ -105,7 +105,7 @@ Hardware and real-time receivers are sized for the slowest block, not the averag
 - **Fastest on average: `ASCL128`,** at every size. But its worst case is a full 128-path decode, 0.5–6.7 ms and growing with `n`, and checking up to 255 candidates against an 11-bit CRC wears the CRC out: about a third of its wrong answers passed as valid, and it accepted 6.5% of pure-noise blocks.
 - **Shortest worst case: `SCL8`,** at every size. It always does the same work, so its worst case is within 1.8× of its mean, which is why hardware decoders use a fixed list. Its CRC is used 8 times per block, so it still accepts 0.3% of pure noise.
 - **`HypercubeGldpc`:** 2.7–6.7× faster than `SCL8` on average at about the same error rate (within 0.15 dB), with a worst case 2.7–3.4× `SCL8`'s and the only clean detection record here: no wrong answer and no noise block passed as valid, with no CRC.
-- **RM ensemble at `n ≤ 256`:** the best error rate measured, a worst case between `SCL8`'s and `ASCL128`'s (65 and 155 µs), and no detection. At `n = 512` its worst case is milliseconds.
+- **RM ensemble at `n ≤ 256`:** the best error rate measured, a worst case between `SCL8`'s and `ASCL128`'s (36 and 67 µs), and no detection. At `n = 512` its worst case is about 2.3 ms.
 - **The iteration cap is a dial:** capping GLDPC or Ag3 at 20 iterations instead of 50 cuts the worst case about 2.5× (about 105 µs at `n = 1024`) and roughly doubles the word error rate at a fixed Eb/N0 (`(1024, 513)` at 2.5 dB: `1.1×10⁻⁴` instead of `5.5×10⁻⁵`). Pass it as `max_iters`.
 - **An outer CRC gives the RM ensemble detection, at the price of its rate:** with the CRC inside the message and checked on the output, every error was caught with CRC-8 or longer, but reaching WER `10⁻⁴` took 0.58 dB more at `(128, 64)` (CRC-8), 0.23 dB more at `(256, 163)` (CRC-8) and about 0.21 dB more at `(512, 256)` (CRC-11), which is close to the CRC's rate loss and about the size of the ensemble's lead over `ASCL128`.
 - **The ML certificate as a failure flag:** treating "not certified" as "maybe wrong" catches 81% of errors at `(128, 64)` with 5% false alarms, but flags 36% of correct blocks at `(256, 163)` and every block at `(512, 256)`.
