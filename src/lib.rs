@@ -41,12 +41,14 @@ pub mod eg_cyclic;
 pub mod gldpc;
 pub mod hypercube;
 mod list_decoder;
+pub mod llr_scale;
 pub mod reed_muller;
 
 pub use cube_code::{CubeCode, RmScratch, SoftDecision};
 pub use eg_cyclic::{EgCyclic, EgDecision, EgPackedDecision};
 pub use gldpc::{GldpcDecision, GldpcRate, GldpcScratch, HypercubeGldpc};
 pub use hypercube::HyperCube;
+pub use llr_scale::LlrScaleEstimator;
 pub use reed_muller::ReedMuller;
 
 use alloc::{string::String, vec::Vec};

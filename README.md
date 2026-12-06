@@ -99,7 +99,7 @@ Real-time receivers are sized for the slowest block, and a silent wrong answer c
 
 `SCL8` has the shortest worst case, `ASCL128` the fastest average but the longest worst case and the weakest detection, and GLDPC is the only decoder here with no wrong answer accepted. The work each decoder does per block, and how the iteration cap, an outer CRC and the ML certificate change these numbers: [real-time results](docs/RESULTS.md#real-time-behaviour).
 
-Also measured: speed against distance from the finite-length limit, an ML lower bound for RM, GLDPC's error floor (all 324 failures in 1.2×10⁹ words detected), a wrong noise estimate (GLDPC needs one within about ±3 dB; the RM ensemble doesn't care), 4–8-bit input and memory per decoder: [robustness, limits and footprint](docs/RESULTS.md#robustness-limits-and-footprint).
+Also measured: speed against distance from the finite-length limit, an ML lower bound for RM, GLDPC's error floor (all 324 failures in 1.2×10⁹ words detected), a wrong noise estimate (GLDPC needs one within about ±3 dB, or blind rescaling with `LlrScaleEstimator`, which removes the dependence; the RM ensemble doesn't care), 4–8-bit input and memory per decoder: [robustness, limits and footprint](docs/RESULTS.md#robustness-limits-and-footprint).
 
 ## Background
 

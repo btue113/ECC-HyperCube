@@ -489,11 +489,13 @@ def simple_figure(panels, title, subtitle, height=620):
 def mismatch():
     """WER when the receiver's noise estimate is off by delta dB (mismatch.csv)."""
     data = rows("mismatch.csv")
-    codes = list(dict.fromkeys(d["decoder"] for d in data))
+    # each blind-scale variant ("<code> + ...") right after its plain code
+    codes = sorted(dict.fromkeys(d["decoder"] for d in data), key=lambda c: (not c.startswith("GLDPC"), c))
     fig = simple_figure(codes, "Sensitivity to a wrong noise estimate",
                         "Word error rate when the receiver's σ̂² is off by Δ dB, which scales every LLR by 10^(−Δ/10): "
                         "+3 dB halves them, −3 dB doubles them.<br>BPSK/AWGN, Eb/N0 of the true channel. The RM "
-                        "ensemble ignores LLR scale; GLDPC's exact tanh-domain update does not.")
+                        "ensemble ignores LLR scale; GLDPC's exact tanh-domain update does not,<br>unless the LLRs "
+                        "are first rescaled blindly (middle: LlrScaleEstimator, tracked over recent blocks).")
     deltas = sorted({float(d["delta_db"]) for d in data})
     palette = {-6.0: "#b2182b", -3.0: "#ef8a62", 0.0: INK, 3.0: "#67a9cf", 6.0: "#2166ac"}
     for c, code in enumerate(codes, start=1):
