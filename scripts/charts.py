@@ -412,6 +412,188 @@ def realtime():
                      title_text="Decode time per block (µs)")
     return fig
 
+def pareto():
+    """Gap to the finite-length limit vs. decode time, every soft decoder at WER 1e-4 (pareto.csv)."""
+    data = rows("pareto.csv")
+    height = 700
+    fig = make_subplots(rows=1, cols=2, shared_yaxes=True, horizontal_spacing=0.05,
+                        subplot_titles=["Mean decode time", "p99.9 decode time (1 word in 1,000 is slower)"])
+    fig.update_layout(
+        width=1200, height=height, template="plotly_white", paper_bgcolor="white", plot_bgcolor="white",
+        font=dict(family=FONT, size=14, color=INK), hovermode="closest",
+        hoverlabel=dict(font=dict(family=FONT, size=13)),
+        title=dict(text="<b>Error rate vs. speed at WER 10⁻⁴: distance from the finite-length limit and decode time</b>"
+                        f"<br><span style='font-size:13px;color:{MUTED}'>Each point is one decoder at one block length "
+                        "(labelled n), at the Eb/N0 where its WER is 10⁻⁴. Up: dB above the normal-approximation limit "
+                        "for its (n, k).<br>Across: µs per word, timed one word at a time on one Apple M3 Pro core "
+                        "(software). Lower left is better on both. Polar: AFF3CT, 5G construction + CRC-11.</span>",
+                   x=0.01, xanchor="left", y=1, yanchor="top", pad=dict(t=16), font=dict(size=20)),
+        margin=dict(l=80, r=24, t=190, b=70),
+        legend=dict(orientation="h", x=0.0, xanchor="left", yref="container", y=1 - 112 / height,
+                    yanchor="top", font=dict(size=13), entrywidth=0),
+    )
+    for a in fig.layout.annotations:
+        a.update(x=a.x - 0.25 + 0.012, xanchor="left", font=dict(size=15, color=INK))
+    seen = set()
+    for col, key, name in ((1, "mean_us", "mean"), (2, "p999_us", "p99.9")):
+        by_family = {}
+        for d in data:
+            by_family.setdefault(SOFT_FAMILY[d["series"]], []).append(d)
+        for fam in FAMILIES:
+            ds = sorted(by_family.get(fam, []), key=lambda d: int(d["n"]))
+            if not ds:
+                continue
+            color, dash, symbol = FAMILIES[fam]
+            fig.add_trace(go.Scatter(
+                x=[float(d[key]) for d in ds], y=[float(d["gap_db"]) for d in ds], mode="lines+markers+text",
+                name=fam, legendgroup=fam, showlegend=fam not in seen,
+                text=[d["n"] for d in ds], textfont=dict(size=11, color=color),
+                # below the marker for the two families that otherwise land on the RM labels
+                textposition="bottom center" if fam.startswith(("Polar ASCL", "Ag3")) else "top center",
+                line=dict(color=color, width=1.6, dash=dash), opacity=0.95,
+                marker=dict(color=color, size=11, symbol=symbol,
+                            line=dict(color="white" if symbol != "cross" else color, width=1.2)),
+                customdata=[[d["series"], d["n"], d["k"], float(d["ebn0_1e4"]), float(d["limit_ebn0"])] for d in ds],
+                hovertemplate=(f"<b>%{{customdata[0]}}</b> (%{{customdata[1]}}, %{{customdata[2]}})<br>"
+                               f"{name} %{{x:,.1f}} µs per word<br>WER 10⁻⁴ at %{{customdata[3]:.2f}} dB, "
+                               "limit %{customdata[4]:.2f} dB: %{y:.2f} dB above<extra></extra>"),
+            ), row=1, col=col)
+            seen.add(fam)
+    fig.update_xaxes(type="log", exponentformat="none", gridcolor=GRID, linecolor=MUTED, color=MUTED, showline=True,
+                     ticks="outside", tickcolor=MUTED, title_text="µs per word (1 thread)",
+                     minor=dict(showgrid=True, gridcolor="#f1f0ec"))
+    fig.update_yaxes(gridcolor=GRID, zeroline=False, linecolor=MUTED, color=MUTED, showline=True, range=[0.4, 1.3])
+    fig.update_yaxes(title_text="dB above the finite-length limit at WER 10⁻⁴", col=1)
+    return fig
+
+
+def simple_figure(panels, title, subtitle, height=620):
+    fig = make_subplots(rows=1, cols=len(panels), shared_yaxes=True, horizontal_spacing=0.04,
+                        subplot_titles=panels)
+    fig.update_layout(
+        width=1200, height=height, template="plotly_white", paper_bgcolor="white", plot_bgcolor="white",
+        font=dict(family=FONT, size=14, color=INK), hovermode="closest",
+        hoverlabel=dict(font=dict(family=FONT, size=13)),
+        title=dict(text=f"<b>{title}</b><br><span style='font-size:13px;color:{MUTED}'>{subtitle}</span>",
+                   x=0.01, xanchor="left", y=1, yanchor="top", pad=dict(t=16), font=dict(size=20)),
+        margin=dict(l=80, r=24, t=185, b=70),
+        legend=dict(orientation="h", x=0.0, xanchor="left", yref="container", y=1 - 112 / height,
+                    yanchor="top", font=dict(size=13), entrywidth=0),
+    )
+    for a in fig.layout.annotations:
+        a.update(x=a.x - 0.5 / len(panels) + 0.012, xanchor="left", font=dict(size=15, color=INK))
+    fig.update_xaxes(gridcolor=GRID, zeroline=False, linecolor=MUTED, ticks="outside", tickcolor=MUTED,
+                     color=MUTED, showline=True, title_text="Eb/N0 (dB)")
+    fig.update_yaxes(gridcolor=GRID, zeroline=False, linecolor=MUTED, color=MUTED, showline=True, type="log",
+                     exponentformat="power", dtick=1, minor=dict(showgrid=True, gridcolor="#f1f0ec"))
+    fig.update_yaxes(title_text="Word error rate", col=1)
+    return fig
+
+
+def mismatch():
+    """WER when the receiver's noise estimate is off by delta dB (mismatch.csv)."""
+    data = rows("mismatch.csv")
+    codes = list(dict.fromkeys(d["decoder"] for d in data))
+    fig = simple_figure(codes, "Sensitivity to a wrong noise estimate",
+                        "Word error rate when the receiver's σ̂² is off by Δ dB, which scales every LLR by 10^(−Δ/10): "
+                        "+3 dB halves them, −3 dB doubles them.<br>BPSK/AWGN, Eb/N0 of the true channel. The RM "
+                        "ensemble ignores LLR scale; GLDPC's exact tanh-domain update and Ag3's offset min-sum do not.")
+    deltas = sorted({float(d["delta_db"]) for d in data})
+    palette = {-6.0: "#b2182b", -3.0: "#ef8a62", 0.0: INK, 3.0: "#67a9cf", 6.0: "#2166ac"}
+    for c, code in enumerate(codes, start=1):
+        for dl in deltas:
+            ds = sorted((d for d in data if d["decoder"] == code and float(d["delta_db"]) == dl and int(d["errors"]) > 0),
+                        key=lambda d: float(d["ebn0"]))
+            name = "Δ = 0 (exact σ²)" if dl == 0 else f"Δ = {dl:+g} dB ({'LLRs ×' + format(10 ** (-dl / 10), '.2g')})"
+            fig.add_trace(go.Scatter(
+                x=[float(d["ebn0"]) for d in ds], y=[float(d["wer"]) for d in ds], mode="lines+markers",
+                name=name, legendgroup=name, showlegend=c == 1,
+                line=dict(color=palette.get(dl, MUTED), width=3 if dl == 0 else 2, dash="solid" if dl <= 0 else "dash"),
+                marker=dict(size=8, color=palette.get(dl, MUTED)),
+                hovertemplate=f"<b>{code}</b>, {name}<br>%{{x:.2f}} dB: WER %{{y:.2e}}<extra></extra>",
+            ), row=1, col=c)
+        ref_line(fig, 1, c)
+    fig.update_yaxes(range=[-6, 0])
+    return fig
+
+
+def ml_bound():
+    """RM ensemble WER vs. its simulated ML lower bound and the finite-length limit (ml_bound.csv)."""
+    # A lower bound resting on a handful of events says little; keep codes where it has 10+ per point.
+    data = rows("ml_bound.csv")
+    good = {d["n"] for d in data if int(d["ml_errors"]) >= 10}
+    data = [d for d in data if d["n"] in good and (int(d["ml_errors"]) >= 10 or int(d["errors"]) < 10)]
+    panels = list(dict.fromkeys(f"({d['n']}, {d['k']})" for d in data))
+    fig = simple_figure(panels, "How close the RM ensemble is to maximum likelihood",
+                        "Solid: the 32×8 ensemble's word error rate. Dotted: a simulated lower bound on the ML word "
+                        "error rate (words where the decoded codeword fits the received word at least as well as the "
+                        "sent one,<br>so ML would fail too). Dashed grey: the finite-length limit. Decoder → ML bound "
+                        "is the decoder's loss; ML bound → limit is the code's.<br>At (512, 256) almost none of the decoder's errors are ML errors (3 of 290), so the bound is too loose to draw: the gap there is mostly the decoder's.")
+    color = FAMILIES["RM ensemble 32×8"][0]
+    seen = set()
+    for c, panel in enumerate(panels, start=1):
+        ds = sorted((d for d in data if f"({d['n']}, {d['k']})" == panel), key=lambda d: float(d["ebn0"]))
+        n, k = int(ds[0]["n"]), int(ds[0]["k"])
+        xs = [float(d["ebn0"]) for d in ds]
+        for key, name, dash, sym in (("wer", "RM ensemble 32×8", "solid", "circle"),
+                                     ("ml_lower_bound", "ML lower bound (genie)", "dot", "circle-open")):
+            pts = [(x, float(d[key])) for x, d in zip(xs, ds) if float(d[key]) > 0]
+            fig.add_trace(go.Scatter(
+                x=[p[0] for p in pts], y=[p[1] for p in pts], mode="lines+markers", name=name, legendgroup=name,
+                showlegend=name not in seen, line=dict(color=color, width=2.6, dash=dash),
+                marker=dict(size=9, symbol=sym, color=color),
+                customdata=[[int(d["errors"]), int(d["ml_errors"]), int(d["words"])] for x, d in zip(xs, ds) if float(d[key]) > 0],
+                hovertemplate=(f"<b>{name}</b> {panel}<br>%{{x:.2f}} dB: %{{y:.2e}}<br>"
+                               "%{customdata[1]} of %{customdata[0]} errors are ML errors, %{customdata[2]:,} words"
+                               "<extra></extra>"),
+            ), row=1, col=c)
+            seen.add(name)
+        lx = [x / 20 for x in range(int((min(xs) - 1.0) * 20), int(max(xs) * 20) + 1)]
+        add_limit(fig, 1, c, panel, lx, [awgn_limit(n, k, x) for x in lx], seen)
+        ref_line(fig, 1, c)
+    fig.update_yaxes(range=[-6, 0])
+    return fig
+
+
+def floor_words(floor):
+    return sum(int(d["words"]) for d in floor)
+
+
+def gldpc_floor():
+    """GLDPC WER down to the error floor region: wer.csv plus long runs at high Eb/N0 (gldpc_floor.csv)."""
+    wer = [d for d in rows("wer.csv") if d["series"].startswith("GLDPC")]
+    floor = rows("gldpc_floor.csv")
+    fig = simple_figure(["n = 512, 1024, 2048, rate ½"], "Hypercube GLDPC at low error rates: looking for an error floor",
+                        "Filled: measured word error rate. Open: no error in that many words, plotted at the 95% upper "
+                        "bound 3 / words. Dashed grey: finite-length limits.<br>Long runs: up to 3×10⁸ words per point, "
+                        f"{floor_words(floor) / 1e9:.2f}×10⁹ in all; {sum(int(d['undetected']) for d in floor)} "
+                        "undetected errors (every failure ended unconverged).", height=700)
+    colors = {512: "#2a78d6", 1024: "#6250d6", 2048: "#c23b6e"}
+    seen = set()
+    for n in (512, 1024, 2048):
+        pts = [(float(d["ebn0"]), int(d["errors"]), int(d["words"]), 0) for d in wer if int(d["n"]) == n]
+        pts += [(float(d["ebn0"]), int(d["errors"]), int(d["words"]), int(d["undetected"])) for d in floor
+                if int(d["n"]) == n]
+        pts.sort()
+        hit = [(x, e / w, e, w, u) for x, e, w, u in pts if e > 0]
+        miss = [(x, 3 / w, e, w, u) for x, e, w, u in pts if e == 0]
+        for group, sym, show in ((hit, "circle", True), (miss, "circle-open", False)):
+            fig.add_trace(go.Scatter(
+                x=[p[0] for p in group], y=[p[1] for p in group], mode="lines+markers" if show else "markers",
+                name=f"GLDPC n = {n}", legendgroup=str(n), showlegend=show,
+                line=dict(color=colors[n], width=2.6), marker=dict(size=10, symbol=sym, color=colors[n]),
+                customdata=[[p[2], p[3], p[4]] for p in group],
+                hovertemplate=(f"<b>GLDPC n = {n}</b><br>%{{x:.2f}} dB: WER %{{y:.2e}}<br>%{{customdata[0]}} errors "
+                               "(%{customdata[2]} undetected) in %{customdata[1]:,} words<extra></extra>"),
+            ), row=1, col=1)
+        k = n // 2 + 1
+        lx = [x / 20 for x in range(10, 80)]
+        add_limit(fig, 1, 1, f"({n}, {k})", lx, [awgn_limit(n, k, x) for x in lx], seen)
+    fig.update_yaxes(range=[-9, 0])
+    fig.update_xaxes(range=[0.5, 4.0])
+    return fig
+
+
 def save(fig, name):
     html = os.path.join(OUT, f"{name}.html")
     fig.write_html(html, include_plotlyjs="cdn", full_html=True,
@@ -432,6 +614,10 @@ def main():
     save(soft_latency(), "latency_curves")
     save(soft_latency(stat="p999_us"), "latency_p999")
     save(realtime(), "realtime")
+    save(pareto(), "pareto")
+    save(mismatch(), "mismatch")
+    save(ml_bound(), "ml_bound")
+    save(gldpc_floor(), "gldpc_floor")
     save(hard("wer", "Hard decision: EgCyclic vs. equal-rate BCH, binary symmetric channel",
               "Word error rate vs. bit flip rate, single-block decoding. BCH: exact tail P(errors > t) of the "
               "two equal-rate BCH codes just below and above EgCyclic's rate.<br>Dashed grey: finite-length "

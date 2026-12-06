@@ -99,6 +99,8 @@ Real-time receivers are sized for the slowest block, and a silent wrong answer c
 
 `SCL8` has the shortest worst case, `ASCL128` the fastest average but the longest worst case and the weakest detection, and GLDPC is the only decoder here with no wrong answer accepted. `Ag3LineCode`, the work each decoder does per block, and how the iteration cap, an outer CRC and the ML certificate change these numbers: [real-time results](docs/RESULTS.md#real-time-behaviour).
 
+Also measured: speed against distance from the finite-length limit, an ML lower bound for RM, GLDPC's error floor (all 324 failures in 1.2×10⁹ words detected), a wrong noise estimate (GLDPC needs one within about ±3 dB; RM and Ag3 barely care), 4–8-bit input and memory per decoder: [robustness, limits and footprint](docs/RESULTS.md#robustness-limits-and-footprint).
+
 ## Background
 
 In 2013, while visualizing Hamming `(7, 4)` on a 3D cube, I generalized the picture to higher-dimensional hypercubes and wrote a C++ decoder ([bomot113/ECC-HyperCube](https://github.com/bomot113/ECC-HyperCube)), unaware that I had found my way back to Reed's 1954 majority-logic decoding of Reed–Muller codes. This crate is a rewrite, tested bit-for-bit against it, built and cross-checked with AI agents (Gemini and Claude). Seen from the hypercube, each idea becomes a picture: halving a cube is the polar butterfly, tilting checks into lines gives the Euclidean-geometry codes, and grouping bits into small cubes two ways gives GLDPC. The blog series [*Error correction on the hypercube*](https://tuebui.com/series/error-correction-on-the-hypercube/) walks through it:

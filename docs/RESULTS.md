@@ -144,6 +144,94 @@ Hardware and real-time receivers are sized for the slowest block, not the averag
 
 Times are the smallest of 6 repeats over the same blocks, on a desktop in normal use; they move by about 15% between runs. The chart and table use p99.9 rather than the maximum, which mostly measures operating-system preemption and grows with the number of samples (maxima are in [`realtime.csv`](wer/realtime.csv)). Error counts near `10⁻⁴` are small (3–20 per point), so the detection columns are indicative. Polar: AFF3CT v3.0.2's fast `SCL` and fully adaptive `ASCL` decoders, 5G construction (Gaussian approximation at `n = 2048`), timed per `decode_siho` call. Reproduce with `REALTIME_REPEATS=6 cargo run --release --example realtime > docs/wer/realtime.csv`, then build [`scripts/aff3ct_realtime`](../scripts/aff3ct_realtime/build.sh) and append its rows (`aff3ct_realtime 6 >> docs/wer/realtime.csv`, run from the AFF3CT checkout), then `python3 scripts/charts.py`. The iteration-cap, CRC and certificate figures are one-off runs (December 2026) not yet in a script.
 
+## Robustness, limits and footprint
+
+The comparisons above are measured under ideal conditions: float LLRs from a receiver that knows the noise level exactly, at WER `10⁻⁴`. This section covers what a system designer also needs: how far each code is from the best possible and whether that distance comes from the code or the decoder, how low the error floor goes, what a wrong noise estimate or fixed-point input costs, and how much memory each decoder needs.
+
+### Cost against distance to the limit
+
+[![Distance from the finite-length limit against mean and p99.9 decode time at WER 10⁻⁴, for the RM ensemble, Hypercube GLDPC, Ag3 and 5G polar SCL8 and ASCL128 at n = 128 to 2048](wer/pareto.svg)](https://btue113.github.io/ECC-HyperCube/wer/pareto.html)
+
+*[Interactive version](https://btue113.github.io/ECC-HyperCube/wer/pareto.html). Each decoder is timed at its own WER `10⁻⁴` point (interpolated from [`wer.csv`](wer/wer.csv)), one word at a time on one core, with up to 100,000 words per point (fewer for the slowest, down to 9,247 for RM `32×8` at `n = 512`). Lower left is better. In the p99.9 panel, Ag3 (59 µs, 0.89 dB) sits under RM `8×4` at `n = 256`, next to `ASCL128` at `n = 512`; hover to separate them. Data: [`pareto.csv`](wer/pareto.csv), from `scripts/pareto.py`.*
+
+- **On mean time, `ASCL128` is ahead at every size:** 1.3–14 µs, and 0.72–1.01 dB from the limit.
+- **On p99.9, `HypercubeGldpc` is the fastest from `n = 512` up** (15 / 46 / 107 µs at 512 / 1024 / 2048, against 69 / 62 / 127 µs for `ASCL128` and 39 / 68 / 126 µs for `SCL8`). It pays 0.06–0.35 dB against `ASCL128`, and matches `SCL8` within 0.14 dB.
+- **At `n ≤ 256` the RM ensemble is closest to the limit:** 0.57–0.58 dB with `32×8`. At `n = 128` the `8×4` ensemble is better than both polar decoders on gap (0.60 dB) and close on time (2.3 µs mean, 19 µs p99.9). At `n = 512` it costs 0.10–0.24 ms on average and 1.6–4.7 ms at p99.9.
+- **`Ag3LineCode` at `n = 512`** matches `ASCL128`'s gap (0.89 against 0.86 dB) with a lower p99.9 (59 against 69 µs), but takes 6× longer on average.
+
+These are single runs on a desktop (about ±15% on time) and software on both sides: see [Real-time behaviour](#real-time-behaviour) for what that means against hardware polar decoders.
+
+### Code loss or decoder loss? An ML lower bound for RM
+
+[![Word error rate of the RM 32×8 ensemble against a simulated lower bound on maximum-likelihood decoding, at (128, 64) and (256, 163)](wer/ml_bound.svg)](https://btue113.github.io/ECC-HyperCube/wer/ml_bound.html)
+
+*Every word the ensemble decodes wrongly is checked against the codeword that was sent. If the decoder's answer fits the received LLRs at least as well (lower Σ|LLR| over disagreeing bits), a maximum-likelihood decoder would have failed on that word too. Counting those words gives a lower bound on ML's WER. Data: [`ml_bound.csv`](wer/ml_bound.csv), from `examples/ml_bound.rs`.*
+
+- **`(128, 64)`: the decoder is effectively ML.** 95–100% of its errors are ML errors, so its 0.6 dB to the finite-length limit belongs to the code, and no better decoder can recover it.
+- **`(256, 163)`:** 59% of errors are ML errors, which puts the `32×8` ensemble within about 0.1 dB of ML.
+- **`(512, 256)`:** only 3 of 290 errors are ML errors. The bound is too loose to draw, and most of the 0.75 dB gap there is the decoder's: a larger ensemble or list should still gain.
+
+### Error floor (GLDPC)
+
+[![Word error rate of Hypercube GLDPC rate 1/2 at n = 512, 1024 and 2048 down to 10⁻⁸, with the finite-length limits](wer/gldpc_floor.svg)](https://btue113.github.io/ECC-HyperCube/wer/gldpc_floor.html)
+
+*Long runs of up to 3×10⁸ words per point, 1.17×10⁹ words in all, each run to 50 errors or its word budget. For every failure the number of wrong bits left after 50 iterations is recorded. Data: [`gldpc_floor.csv`](wer/gldpc_floor.csv), from `examples/gldpc_floor.rs`.*
+
+| `n` | `Eb/N0` | Words | Errors | WER | Undetected |
+| :--- | :---: | ---: | ---: | :---: | :---: |
+| 512 | 3.25 / 3.5 / 3.75 dB | 6.0M / 56M / 249M | 50 / 50 / 50 | `8.4×10⁻⁶` / `8.9×10⁻⁷` / `2.0×10⁻⁷` | 0 |
+| 1024 | 2.75 / 3.0 / 3.25 dB | 21M / 300M / 300M | 50 / 41 / 7 | `2.4×10⁻⁶` / `1.4×10⁻⁷` / `2.3×10⁻⁸` | 0 |
+| 2048 | 2.5 / 2.75 dB | 88M / 150M | 50 / 26 | `5.7×10⁻⁷` / `1.7×10⁻⁷` | 0 |
+
+- **The curves flatten below about `10⁻⁶`.** Per quarter dB the WER falls 8–22× down to about `10⁻⁶`, but then only 3–6× (4.4× at `n = 512` from 3.5 dB, 6× at `n = 1024` from 3.0 dB, 3.3× at `n = 2048` from 2.5 dB). That is the start of an error floor, around `10⁻⁷`–`10⁻⁸`.
+- **Every failure was detected:** none of the 324 failures converged, so none was a valid but wrong codeword, and no low-weight codeword turned up. The floor comes from the decoder, not the code's distance. A receiver sees each failure and can ask for a retransmission.
+- **The floor failures are small and stuck.** At the highest Eb/N0 most failures leave 11–20 wrong bits (all 26 at `n = 2048`, 2.75 dB; 21 of 41 at `n = 1024`, 3.0 dB), while closer to the waterfall they spread up to about 120 (`n = 1024`, 2.75 dB: 12–121). That is the signature of trapping sets: small groups of bits that the component decoders keep confirming. Lowering the floor would mean finding and breaking those sets (for example, through the interleaver), or post-processing the unconverged words. Neither has been tried.
+
+### Wrong noise estimate
+
+[![Word error rate when the receiver's noise variance estimate is off by −6, −3, 0, +3 and +6 dB, for GLDPC (1024, 513), Ag3 (512, 223) and the RM ensemble (128, 64)](wer/mismatch.svg)](https://btue113.github.io/ECC-HyperCube/wer/mismatch.html)
+
+*A receiver forms LLRs as `2y/σ̂²`. With `σ̂²` off by `Δ` dB, every LLR is scaled by `10^(−Δ/10)`: positive `Δ` makes the decoder under-confident, negative `Δ` over-confident. Data: [`mismatch.csv`](wer/mismatch.csv), from `examples/mismatch.rs`.*
+
+| Shift of the WER `10⁻⁴` point | Δ = −6 dB | −3 dB | +3 dB | +6 dB |
+| :--- | :---: | :---: | :---: | :---: |
+| `HypercubeGldpc` (1024, 513) | about +1.4 dB | +0.13 dB | +0.43 dB | **+2.3 dB** |
+| `Ag3LineCode` (512, 223) | −0.01 dB | −0.01 dB | −0.05 dB | +0.10 dB |
+| RM ensemble `8×4` (128, 64) | none | none | none | none |
+
+- **The RM ensemble and `Ag3LineCode` need no noise estimate.** The ensemble's min-sum list decoding is unchanged by scaling the LLRs (its rows above differ only by noise). Ag3's offset min-sum shifts by at most 0.1 dB.
+- **`HypercubeGldpc` needs one, to within about ±3 dB.** Its exact tanh-domain component decoder uses the LLR magnitudes. Under-confident by 6 dB, it behaves like a channel 6 dB worse and stays at WER 1 up to 4 dB true Eb/N0. Over-confident by 6 dB, the curve flattens: still `1.4×10⁻⁴` at 3.75 dB.
+- **Mismatch does not make GLDPC wrong silently:** 0 undetected errors at every Δ, so the failures still show up as `converged = false`. A receiver that estimates the LLR scale per block (for example from the mean |y|) avoids the problem. Errors within ±1 dB are within the noise of these measurements.
+
+### Fixed-point input
+
+The received LLRs are quantized to `b` bits (sign and magnitude, `2^(b−1) − 1` levels, clipped at twice the mean LLR `2/σ²`), then decoded as usual. Shift of the WER `10⁻⁴` point against float input, each about ±0.05 dB:
+
+| Input bits | 4 | 5 | 6 | 8 |
+| :--- | :---: | :---: | :---: | :---: |
+| `HypercubeGldpc` (1024, 513) | +0.06 dB | +0.02 dB | +0.01 dB | 0.00 dB |
+| `Ag3LineCode` (512, 223) | +0.03 dB | +0.02 dB | +0.01 dB | +0.01 dB |
+| RM ensemble `8×4` (128, 64) | +0.06 dB | +0.04 dB | +0.04 dB | 0.00 dB |
+
+5–6 bits of input cost under 0.05 dB on every code. This covers only the input: the decoders still compute in `f32`/`f64` inside, so a fixed-point hardware decoder's internal message width is a separate, unmeasured question. Data: [`quantize.csv`](wer/quantize.csv), from `examples/quantize.rs`.
+
+### Memory footprint
+
+Heap bytes, measured with a counting allocator (`examples/footprint.rs`, [`footprint.csv`](wer/footprint.csv)), on noisy words near each code's WER `10⁻⁴` and, for the RM ensemble, also on pure noise:
+
+| Code | Tables (held by the code) | Scratch (caller-owned) | Heap during one decode | Allocations per decode |
+| :--- | ---: | ---: | ---: | ---: |
+| `EgCyclic` (255 / 1023 / 4095) `decode_packed` | 104 / 264 / 776 B | none | 0 | 0 |
+| `HypercubeGldpc` (512 / 1024 / 2048, rate 1/2) | 26.6 / 69.5 / 205 KB | 8 / 16 / 32 KB | 0 | 0 |
+| `Ag3LineCode` (512, 223) | 31.5 KB | 22.5 KB | 0 | 0 |
+| RM ensemble `8×4` (128, 64) | 4.5 KB | 10.7 KB | up to 4.4 KB | up to 39 |
+| RM ensemble `8×4` (256, 163) | 9.6 KB | 18.1 KB | up to 20.4 KB | up to 45 |
+| RM ensemble `16×4` (512, 256) | 16.8 KB + 17.3 KB built on first decode | 49.2 KB | up to 19.2 KB | up to 1,383 |
+
+- **`EgCyclic`, `HypercubeGldpc` and `Ag3LineCode` decode with no allocation** once the scratch exists, so their memory is fixed at construction: suitable for `no_std` targets with a static heap.
+- **The RM ensemble allocates during decoding,** even with a reused `RmScratch`, and how much depends on the received word (list growth and early stops). On a real-time or embedded target, size its heap for the worst case above.
+- Stack use and the structs themselves (`size_of`) are not counted.
+
 ## Library tour
 
 ```rust
@@ -352,6 +440,35 @@ Run each polar code with the same payload `k` as the row it compares against, pl
 - WER is the `FER` column. Pure decode time is the average `decode_siho` latency in the `--sim-stats` table.
 - AFF3CT's LDPC decoders on `Ag3LineCode`'s matrix (`python3 scripts/eg_alist.py` writes `target/alist/ag3.alist`):
   `./bin/aff3ct -C LDPC --dec-h-path target/alist/ag3.alist -N 512 -K 223 --enc-type AZCW --src-type AZCW -D BP_FLOODING --dec-implem NMS --dec-norm 0.5 -i 50 -m 2.25 -M 2.625 -s 0.125 -e 100 -t 8`
+
+### Robustness, limits and footprint
+
+Fixed seeds, so each command reproduces its CSV exactly (the timing in `pareto.py` aside).
+
+```sh
+for e in gldpc_floor mismatch quantize ml_bound footprint realtime; do cargo build --release --example $e; done
+E=target/release/examples
+
+# Pareto: time every decoder at its own WER 1e-4 point (idle machine; needs scripts/aff3ct_realtime built)
+python3 scripts/pareto.py --aff3ct-dir /path/to/aff3ct                    # docs/wer/pareto.csv
+
+# ML lower bound: ml_bound <r> <m> <copies> <list> <dbs>
+$E/ml_bound 3 7 32 8 2,2.5,3,3.5,4                                       # and 4 8 32 8 2.5,3,3.5; 4 9 32 8 1.5,2,2.5
+
+# Error floor: gldpc_floor <n> <dbs> [max_words] [max_errs]  (~1.5 h on 8 cores)
+$E/gldpc_floor 1024 2.75,3.0,3.25 300000000 50                           # and 512 3.25,3.5,3.75; 2048 2.5,2.75 150000000
+
+# Noise mismatch: <decoder> <dbs> <deltas>
+$E/mismatch gldpc 1024 1.75,2,2.25,2.5,2.75 -6,-3,0,3,6           # plus higher Eb/N0 for ±6 and +3 dB, up to 4.75
+$E/mismatch ag3 2,2.25,2.5,2.75 -6,-3,0,3,6
+$E/mismatch rm 3 7 8 4 2.5,3,3.5,4 -6,-3,0,3,6
+
+# Input quantization: <decoder> <dbs> <bits> <clips>  (bits 0 = float)
+$E/quantize gldpc 1024 2.25,2.5,2.75,3 0,4,5,6,8 2
+
+$E/footprint > docs/wer/footprint.csv
+python3 scripts/charts.py
+```
 
 ## Prior art
 
