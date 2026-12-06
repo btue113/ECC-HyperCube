@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796524712204,
+  "lastUpdate": 1796530665512,
   "repoUrl": "https://github.com/btue113/ECC-HyperCube",
   "entries": {
     "ecc-hypercube decode time": [
@@ -2622,6 +2622,72 @@ window.BENCHMARK_DATA = {
             "value": 21.084,
             "unit": "us/word",
             "extra": "95.1% of baseline (raw 20.91 vs 21.82 us/word); 6 / 500 word errors; AMD EPYC 9V45 96-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bomot113@gmail.com",
+            "name": "Tue Bui",
+            "username": "btue113"
+          },
+          "committer": {
+            "email": "bomot113@gmail.com",
+            "name": "Tue Bui",
+            "username": "btue113"
+          },
+          "distinct": true,
+          "id": "a899c4ba9863ad78785082ebca46fb2f0227cf48",
+          "message": "no_std: correct the Sync note, gate the CLI test on std, test everything without std\n\nWithout std, CubeCode/ReedMuller are not Sync whichever method is called\n(the core::cell fields are on the struct), so the docs now say to give each\nthread or interrupt handler its own code, and that HypercubeGldpc,\nAg3LineCode and EgCyclic stay Send + Sync. A compile-time test checks this\nwith and without std (RmScratch: Send).\n\ntests/cli.rs runs the cubecode binary, so it now requires std; the no-std CI\njob runs the full cargo test (unit, integration and doc tests).",
+          "timestamp": "2026-12-05T18:56:25-08:00",
+          "tree_id": "5738c1f37125e3765463bf190a5843f39a5f0f00",
+          "url": "https://github.com/btue113/ECC-HyperCube/commit/a899c4ba9863ad78785082ebca46fb2f0227cf48"
+        },
+        "date": 1796530665231,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "hard decode (255,163) 7 flips",
+            "value": 9.677,
+            "unit": "us/word",
+            "extra": "101.3% of baseline (raw 15.50 vs 15.32 us/word); 0 / 20000 word errors; AMD EPYC 7763 64-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "hard decode (4095,2510) 31 flips",
+            "value": 598.258,
+            "unit": "us/word",
+            "extra": "100.0% of baseline (raw 1041.19 vs 1041.02 us/word); 0 / 500 word errors; AMD EPYC 7763 64-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(3,7) (128,64) SCL-8 3.0 dB",
+            "value": 7.82,
+            "unit": "us/word",
+            "extra": "48.4% of baseline (raw 12.19 vs 25.18 us/word); 25 / 4000 word errors; AMD EPYC 7763 64-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(3,7) (128,64) ensemble 8x8 3.0 dB",
+            "value": 6.002,
+            "unit": "us/word",
+            "extra": "59.1% of baseline (raw 9.30 vs 15.74 us/word); 1 / 4000 word errors; AMD EPYC 7763 64-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(4,8) (256,163) ensemble 8x8 3.5 dB",
+            "value": 14.419,
+            "unit": "us/word",
+            "extra": "44.8% of baseline (raw 22.27 vs 49.56 us/word); 0 / 2000 word errors; AMD EPYC 7763 64-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(4,9) (512,256) ensemble 4x16 3.0 dB",
+            "value": 100.645,
+            "unit": "us/word",
+            "extra": "52.0% of baseline (raw 155.87 vs 300.06 us/word); 1 / 500 word errors; AMD EPYC 7763 64-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "GLDPC (1024,513) 2.0 dB",
+            "value": 21.309,
+            "unit": "us/word",
+            "extra": "96.2% of baseline (raw 39.78 vs 42.01 us/word); 6 / 500 word errors; AMD EPYC 7763 64-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
           }
         ]
       }
