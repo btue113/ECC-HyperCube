@@ -17,9 +17,10 @@
 //!   max-heap and single-parent `FlipSet` best-first fallback so exact top-`L` and exact
 //!   `pruned_min` hold across all `L = 1..=256`.
 
-use std::cmp::{Ordering, Reverse};
-use std::collections::BinaryHeap;
-use std::fmt::Debug;
+use alloc::{boxed::Box, vec, vec::Vec};
+use core::cmp::{Ordering, Reverse};
+use alloc::collections::BinaryHeap;
+use core::fmt::Debug;
 
 const SIGN_BIT: u32 = 0x8000_0000;
 const NO_FLIP: u16 = u16::MAX;

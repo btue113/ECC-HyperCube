@@ -15,7 +15,11 @@ Error-correcting codes built on one shape, the Boolean hypercube, in dependency-
 
 ```sh
 cargo add ecc-hypercube
+# no_std (needs alloc), e.g. for microcontrollers:
+cargo add ecc-hypercube --no-default-features
 ```
+
+Without the default `std` feature the library is `no_std` + `alloc` (Rust 1.84+), and CI builds it for a bare-metal Arm Cortex-M target. The decoders are the same; only `CubeCode`/`ReedMuller` lose their thread-safe shared tables (pass an `RmScratch` instead), and the `cubecode` tool needs `std`. Speeds on microcontrollers have not been measured: the RM ensemble takes `f64` input, which chips with a single-precision FPU (Cortex-M4F/M33) run in software.
 
 **[Full results →](docs/RESULTS.md)** every table, latency chart, comparison against standard tools (AFF3CT, the Linux kernel's `lib/bch.c`), low error-rate analysis, and how to reproduce each number. The library uses only published, unpatented techniques ([prior art](docs/RESULTS.md#prior-art)).
 

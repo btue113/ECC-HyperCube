@@ -30,3 +30,22 @@ jobs:
         run: cargo doc --no-deps
       - name: Run clippy
         run: cargo clippy --lib --bins --tests
+
+  no-std:
+    name: no_std (thumbv7em-none-eabihf, Rust ${{ matrix.rust }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        rust: ["1.84", stable] # 1.84 is rust-version: the first with f32::abs in core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
+          targets: thumbv7em-none-eabihf
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the library without std for a bare-metal target
+        run: cargo build --lib --no-default-features --target thumbv7em-none-eabihf
+      - name: Test the library without std (core::cell caches)
+        run: cargo test --release --lib --no-default-features

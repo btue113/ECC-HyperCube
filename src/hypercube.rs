@@ -10,6 +10,7 @@
 //! the same positions to other values (the all-zero assignment is excluded,
 //! since it would contain vertex 0, which the punctured code does not use).
 
+use alloc::vec::Vec;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HyperCube {
     dims: u32,
@@ -110,6 +111,7 @@ impl Iterator for Elements {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::{vec, vec::Vec};
 
     #[test]
     fn elements_with_fixed_bits() {

@@ -25,6 +25,7 @@
 //!
 //! All methods take `&self` with no internal lock and can be shared freely across threads.
 
+use alloc::{vec, vec::Vec};
 use crate::{Bits, Error};
 
 const MAX_WORDS: usize = 64; // up to s = 6 (n = 4095 = 64 * 64 - 1)

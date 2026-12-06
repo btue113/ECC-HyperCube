@@ -188,8 +188,9 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "std")] // without std a code is not Sync
     fn scratch_matches_and_shares_across_threads() {
-        use std::sync::Arc;
+        use std::{sync::Arc, vec::Vec};
         let rm = Arc::new(ReedMuller::new(3, 7).unwrap());
         let msg: Vec<bool> = (0..rm.message_len()).map(|i| (i * 7 + 3) % 2 == 0).collect();
         let cw = rm.encode(&msg).unwrap();

@@ -12,6 +12,7 @@
 //!   `(512, 223)` (`10 <= d_min <= 32`; `WER = 10⁻⁴` at `~2.45 dB`, `0.90 dB` from the normal
 //!   approximation, `0` pure-noise accepts in `1M` trials).
 
+use alloc::{vec, vec::Vec};
 use crate::{Bits, Error};
 
 const LANES_16: usize = 16;
@@ -161,7 +162,7 @@ impl Ag3LineCode {
                 li += 1;
                 rows.push(row);
             }
-            let batches = std::array::from_fn(|bi| {
+            let batches = core::array::from_fn(|bi| {
                 let mut pts = [[0u16; LANES_16]; Q8];
                 for k in 0..LANES_16 {
                     for j in 0..Q8 {
@@ -395,7 +396,7 @@ impl Ag3LineCode {
                 }
             }
 
-            std::mem::swap(&mut scratch.q_tot, &mut scratch.q_next);
+            core::mem::swap(&mut scratch.q_tot, &mut scratch.q_next);
 
             if self.syndromes_zero(&scratch.q_tot) {
                 let (mut flips, mut corr, mut mass) = (0usize, 0.0f32, 0.0f32);

@@ -12,7 +12,23 @@
 //! assert_eq!(format_bits(&rm.decode(&received).unwrap()), "10110");
 //! ```
 
+//!
+//! # `no_std`
+//!
+//! The library builds without the standard library (it needs `alloc`): turn off the default
+//! `std` feature. Without `std`, [`CubeCode`] and [`ReedMuller`] keep their lazily built tables
+//! and shared list-decoder scratch in `core::cell` types, so they are not `Sync`; pass your
+//! own [`RmScratch`] to the `*_with_scratch` methods to decode from several places.
+//! The `cubecode` command-line tool needs `std`.
+
+#![no_std]
 #![forbid(unsafe_code)]
+
+extern crate alloc;
+#[cfg(any(feature = "std", test))]
+extern crate std;
+
+mod sync;
 
 pub mod cube_code;
 pub mod eg_cyclic;
@@ -29,7 +45,8 @@ pub use gldpc::{GldpcDecision, GldpcRate, GldpcScratch, HypercubeGldpc};
 pub use hypercube::HyperCube;
 pub use reed_muller::ReedMuller;
 
-use std::fmt;
+use alloc::{string::String, vec::Vec};
+use core::fmt;
 
 /// A bit string; index 0 is the leftmost character of its text form.
 pub type Bits = Vec<bool>;
@@ -59,7 +76,7 @@ impl fmt::Display for Error {
     }
 }
 
-impl std::error::Error for Error {}
+impl core::error::Error for Error {}
 
 pub fn parse_bits(s: &str) -> Result<Bits, Error> {
     s.chars()

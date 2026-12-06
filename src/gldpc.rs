@@ -22,6 +22,7 @@
 //! fast Walsh-Hadamard transform (FWHT) over 8 hypercubes in lockstep (`[f32; 8]`).
 //! Zero `tanh()` or `ln()` calls appear inside the iteration loop.
 
+use alloc::{vec, vec::Vec};
 use crate::{Bits, Error};
 
 /// Supported Hypercube GLDPC rate families.

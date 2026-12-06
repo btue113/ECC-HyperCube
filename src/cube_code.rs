@@ -11,10 +11,11 @@
 //! over `2^(p_dims+1) - 1` parallel cubes, then strips the decided value
 //! out of the received word before moving to the next level.
 
+use alloc::{boxed::Box, vec, vec::Vec};
 use crate::hypercube::HyperCube;
 use crate::list_decoder::{classify_subtrees, new_list_decoder, ListDecode, Subtree, MAX_LIST_SIZE};
 use crate::{Bits, Error};
-use std::sync::{Mutex, OnceLock};
+use crate::sync::{Once, Shared};
 
 /// Hard cap that keeps the vertex tables comfortably within memory.
 pub const MAX_DIMS: u32 = 24;
@@ -50,12 +51,12 @@ pub struct CubeCode {
     /// Compact voting assignments shared by vertices with the same weight.
     voter_complements: Vec<Vec<u32>>,
     /// Materialized only when a caller requests the public cube view.
-    voters: Vec<OnceLock<Vec<HyperCube>>>,
+    voters: Vec<Once<Vec<HyperCube>>>,
     /// List decoders reused across calls by convenience methods that don't pass an [`RmScratch`].
-    list_decoders: Mutex<RmScratch>,
+    list_decoders: Shared<RmScratch>,
     /// Lazily constructed Plotkin subcodes `(RM(r-1, m-1), RM(r, m-1))` for nested
     /// automorphism-ensemble decoding when `cw_dims >= 9`.
-    nested_children: OnceLock<Box<(CubeCode, CubeCode)>>,
+    nested_children: Once<Box<(CubeCode, CubeCode)>>,
 }
 
 impl CubeCode {
@@ -104,7 +105,7 @@ impl CubeCode {
                 .map(|cube| fixed ^ cube.fixed_value())
                 .collect();
         }
-        let voters = (0..data_len).map(|_| OnceLock::new()).collect();
+        let voters = (0..data_len).map(|_| Once::new()).collect();
 
         Ok(Self {
             cw_dims,
@@ -119,8 +120,8 @@ impl CubeCode {
             cubes_in_level,
             voter_complements,
             voters,
-            list_decoders: Mutex::new(RmScratch::new()),
-            nested_children: OnceLock::new(),
+            list_decoders: Shared::new(RmScratch::new()),
+            nested_children: Once::new(),
         })
     }
 
@@ -220,7 +221,7 @@ impl CubeCode {
             .collect())
     }
 
-    fn level(&self, level: usize) -> std::ops::Range<usize> {
+    fn level(&self, level: usize) -> core::ops::Range<usize> {
         self.cubes_in_level[level]..self.cubes_in_level[level + 1]
     }
 
@@ -347,7 +348,7 @@ impl CubeCode {
         zero_vertex_llr: Option<f64>,
         list_size: usize,
     ) -> Result<Bits, Error> {
-        let mut guard = self.list_decoders.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = self.list_decoders.lock();
         self.decode_soft_list_with_zero_scratch(received, zero_vertex_llr, list_size, &mut guard)
     }
 
@@ -404,7 +405,7 @@ impl CubeCode {
         list_size: usize,
         ensemble_size: usize,
     ) -> Result<SoftDecision, Error> {
-        let mut guard = self.list_decoders.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = self.list_decoders.lock();
         self.decode_soft_ensemble_with_zero_scratch(
             received,
             zero_vertex_llr,
@@ -778,7 +779,7 @@ impl CubeCode {
         zero_vertex_llr: Option<f64>,
         list_size: usize,
     ) -> Result<SoftDecision, Error> {
-        let mut guard = self.list_decoders.lock().unwrap_or_else(|e| e.into_inner());
+        let mut guard = self.list_decoders.lock();
         self.decode_soft_checked_with_zero_scratch(received, zero_vertex_llr, list_size, &mut guard)
     }
 
@@ -990,6 +991,7 @@ fn check_len(expected: usize, got: usize) -> Result<(), Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::println;
     use crate::{format_bits, parse_bits};
 
     fn bits(s: &str) -> Bits {
