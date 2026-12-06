@@ -6,13 +6,13 @@
 //! ```
 //!
 //! Columns: `tables` = heap held by the code after construction; `scratch` = heap held by one
-//! caller-owned scratch (`scratch()`, or an `RmScratch` after 40 warm-up decodes, when it has grown to
+//! caller-owned scratch (`scratch()`, or an `RmScratch` after 400 warm-up decodes, when it has grown to
 //! its working size); `lazy` = heap the code itself keeps after those decodes (tables built on first use);
 //! `decode_peak` = the most heap held at once during one decode, above what was held before it;
 //! `decode_allocs` = allocations in one decode with warm scratch. Struct sizes on the stack
 //! (`size_of`) are small and left out. Words are noisy (Eb/N0 near each code's WER 1e-4) so the
 //! decoders do real work; for the RM ensemble the worst case (pure noise) is measured too.
-use ecc_hypercube::{EgCyclic, GldpcRate, HypercubeGldpc, ReedMuller, RmScratch};
+use ecc_hypercube::{EgCyclic, GldpcRate, HypercubeGldpc, ReedMuller, RmScratch, SoftDecision};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering::Relaxed};
 
@@ -100,6 +100,10 @@ fn llrs(cw: &[bool], db: f64, k: usize, noise_only: bool, rng: &mut Rng) -> Vec<
         .collect()
 }
 
+/// Warm-up decodes per word kind (noisy, pure noise) before measuring: the list decoder's
+/// buffers grow only when a word needs more room than any before it, so this takes a while.
+const WARM: usize = 200;
+
 fn row(code: &str, tables: isize, scratch: isize, lazy: isize, peak: isize, allocs: usize) {
     println!("\"{code}\",{tables},{scratch},{lazy},{peak},{allocs}");
 }
@@ -147,12 +151,15 @@ fn main() {
         };
         // warm-up: grow the scratch to its working size and let the code build any lazy tables,
         // on noisy and pure-noise words; then split what stays into scratch and code-held state
+        let mut out = SoftDecision::default();
+        out.message.reserve(k); // the caller's output buffer, not counted below
         let start = live();
         let mut scratch = RmScratch::new();
         for noise_only in [false, true] {
-            for _ in 0..20 {
+            for _ in 0..WARM {
                 let y = word(noise_only, &mut rng);
-                drop(rm.decode_soft_ensemble_checked_with_scratch(&y, list, copies, &mut scratch));
+                rm.decode_soft_ensemble_checked_into(&y, list, copies, &mut scratch, &mut out)
+                    .unwrap();
             }
         }
         let held = live() - start;
@@ -162,9 +169,10 @@ fn main() {
         // measured decodes, on a fresh scratch warmed the same way
         let mut scratch = RmScratch::new();
         for noise_only in [false, true] {
-            for _ in 0..20 {
+            for _ in 0..WARM {
                 let y = word(noise_only, &mut rng);
-                drop(rm.decode_soft_ensemble_checked_with_scratch(&y, list, copies, &mut scratch));
+                rm.decode_soft_ensemble_checked_into(&y, list, copies, &mut scratch, &mut out)
+                    .unwrap();
             }
         }
         let (mut peak, mut allocs) = (0isize, 0usize);
@@ -172,12 +180,8 @@ fn main() {
             for _ in 0..20 {
                 let y = word(noise_only, &mut rng);
                 let (_, _, p, a) = measure(|| {
-                    drop(rm.decode_soft_ensemble_checked_with_scratch(
-                        &y,
-                        list,
-                        copies,
-                        &mut scratch,
-                    ));
+                    rm.decode_soft_ensemble_checked_into(&y, list, copies, &mut scratch, &mut out)
+                        .unwrap();
                 });
                 peak = peak.max(p);
                 allocs = allocs.max(a);

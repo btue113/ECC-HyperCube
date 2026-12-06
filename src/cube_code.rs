@@ -423,25 +423,49 @@ impl CubeCode {
         ensemble_size: usize,
         scratch: &mut RmScratch,
     ) -> Result<SoftDecision, Error> {
+        let mut out = SoftDecision::default();
+        self.decode_soft_ensemble_with_zero_into(
+            received,
+            zero_vertex_llr,
+            list_size,
+            ensemble_size,
+            scratch,
+            &mut out,
+        )?;
+        Ok(out)
+    }
+
+    /// Ensemble decoding into `out`, reusing its `message` buffer: with a warmed-up `scratch`
+    /// and `out`, this allocates nothing.
+    pub(crate) fn decode_soft_ensemble_with_zero_into(
+        &self,
+        received: &[f64],
+        zero_vertex_llr: f64,
+        list_size: usize,
+        ensemble_size: usize,
+        scratch: &mut RmScratch,
+        out: &mut SoftDecision,
+    ) -> Result<(), Error> {
         if self.p_dims == 0 {
             return Err(Error::Unsupported("ensemble decoding needs p_dims > 0"));
         }
         let list_size = list_size.clamp(1, MAX_LIST_SIZE);
         let ensemble_size = ensemble_size.max(1);
-        let y = self.vertex_readings(received, zero_vertex_llr);
-        let mut best = vec![false; self.cw_len + 1];
+        let mut y = scratch.take_f64s(self.cw_len + 1);
+        self.vertex_readings_into(received, zero_vertex_llr, &mut y);
+        let mut best = scratch.take_bools(self.cw_len + 1);
         let (cost, runner_up_cost, pruned_bound, distance_certified) = self
             .decode_vertices_ensemble(&y, list_size, ensemble_size, NEST_LEVELS, &mut best, scratch);
-        let message =
-            self.bit_to_cube[..self.data_len].iter().map(|&v| best[v as usize]).collect();
-        Ok(SoftDecision {
-            message,
-            cost,
-            runner_up_cost,
-            pruned_bound,
-            distance_certified,
-            certified: distance_certified || cost <= pruned_bound,
-        })
+        out.message.clear();
+        out.message.extend(self.bit_to_cube[..self.data_len].iter().map(|&v| best[v as usize]));
+        scratch.put_bools(best);
+        scratch.put_f64s(y);
+        out.cost = cost;
+        out.runner_up_cost = runner_up_cost;
+        out.pruned_bound = pruned_bound;
+        out.distance_certified = distance_certified;
+        out.certified = distance_certified || cost <= pruned_bound;
+        Ok(())
     }
 
     /// Vertex-domain ensemble decoder shared by top-level and recursive Plotkin calls.
@@ -460,11 +484,17 @@ impl CubeCode {
         let n = self.cw_len + 1;
 
         // Fast path: the hard-decision word is already a codeword, at cost 0.
-        let mut mask: Bits = y.iter().map(|&l| l > 0.0).collect();
-        let hard = mask.clone();
+        let mut mask = scratch.take_bools(n);
+        for (m, &l) in mask.iter_mut().zip(y) {
+            *m = l > 0.0;
+        }
         superset_xor(&mut mask);
-        if (0..n).all(|v| self.is_unfrozen[v] || !mask[v]) {
-            best.copy_from_slice(&hard);
+        let is_codeword = (0..n).all(|v| self.is_unfrozen[v] || !mask[v]);
+        scratch.put_bools(mask);
+        if is_codeword {
+            for (b, &l) in best.iter_mut().zip(y) {
+                *b = l > 0.0;
+            }
             return (0.0, f64::INFINITY, f64::INFINITY, true);
         }
 
@@ -476,7 +506,8 @@ impl CubeCode {
         // runner-up, so it reports `runner_up_cost = INFINITY`.
         if list_size > 1 && ensemble_size > 1 {
             let min_distance = 1usize << (self.p_dims + 1);
-            let mut word = Vec::with_capacity(n);
+            let mut word = scratch.take_bools(0);
+            let mut agreeing = scratch.take_f64s(0);
             for &probe in &[1usize, 4usize] {
                 if probe >= list_size || (probe == 4 && list_size < 16) {
                     continue;
@@ -494,16 +525,20 @@ impl CubeCode {
                         flips += 1;
                     }
                 }
-                let dist_cert = is_ml_certified(&word, y, min_distance);
+                let dist_cert = is_ml_certified(&word, y, min_distance, &mut agreeing);
                 if dist_cert
                     || cost <= pruned
                     || flips < self.needed_votes
                     || (probe >= 4 && runner_up > EARLY_STOP_COST_RATIO * cost)
                 {
                     best.copy_from_slice(&word);
+                    scratch.put_bools(word);
+                    scratch.put_f64s(agreeing);
                     return (cost, runner_up, pruned, dist_cert);
                 }
             }
+            scratch.put_bools(word);
+            scratch.put_f64s(agreeing);
         }
 
         // For n >= 512 and 2 <= r <= m - 2, recurse via Plotkin's decomposition
@@ -539,12 +574,13 @@ impl CubeCode {
     ) -> (f64, f64, f64, bool) {
         let n = self.cw_len + 1;
         let min_distance = 1usize << (self.p_dims + 1);
+        let mut word = scratch.take_bools(0);
+        let mut perm = scratch.take_u32s(n);
+        let mut y_perm = scratch.take_f64s(n);
+        let mut agreeing = scratch.take_f64s(0);
         let decoder = scratch.decoder(self.cw_dims, list_size);
-        let mut word = Vec::with_capacity(n);
         // A fixed seed keeps decoding deterministic.
         let mut seed = 0x9E37_79B9_7F4A_7C15u64;
-        let mut perm = vec![0u32; n];
-        let mut y_perm = vec![0.0; n];
         let mut best_cost = f64::INFINITY;
         let mut best_flips = usize::MAX;
         let mut distance_certified = false;
@@ -591,7 +627,7 @@ impl CubeCode {
                 for (&c, &p) in word.iter().zip(&perm) {
                     best[p as usize] = c;
                 }
-                distance_certified = is_ml_certified(best, y, min_distance);
+                distance_certified = is_ml_certified(best, y, min_distance, &mut agreeing);
                 agreements = 1;
             } else if cost <= best_cost + 1e-9
                 && word.iter().zip(&perm).all(|(&c, &p)| c == best[p as usize])
@@ -618,6 +654,10 @@ impl CubeCode {
                 break;
             }
         }
+        scratch.put_bools(word);
+        scratch.put_u32s(perm);
+        scratch.put_f64s(y_perm);
+        scratch.put_f64s(agreeing);
         (best_cost, runner_up_cost, pruned_bound, distance_certified)
     }
 
@@ -672,12 +712,13 @@ impl CubeCode {
         let v_list = list_size.min(4);
 
         let mut seed = 0xD1B5_4A32_D192_ED03u64 ^ ((self.cw_dims as u64) << 32);
-        let mut perm = vec![0u32; n];
-        let mut y_u = vec![0.0; half];
-        let mut y_v = vec![0.0; half];
-        let mut u_word = vec![false; half];
-        let mut c1_word = vec![false; half];
-        let mut cand = vec![false; n];
+        let mut perm = scratch.take_u32s(n);
+        let mut y_u = scratch.take_f64s(half);
+        let mut y_v = scratch.take_f64s(half);
+        let mut u_word = scratch.take_bools(half);
+        let mut c1_word = scratch.take_bools(half);
+        let mut cand = scratch.take_bools(n);
+        let mut agreeing = scratch.take_f64s(0);
 
         for copy in 0..ensemble_size - 1 {
             if copy == 0 {
@@ -750,7 +791,7 @@ impl CubeCode {
                 best_cost = cost;
                 best_flips = flips;
                 best.copy_from_slice(&cand);
-                distance_certified = is_ml_certified(best, y, min_distance);
+                distance_certified = is_ml_certified(best, y, min_distance, &mut agreeing);
                 agreements = 1;
             } else if cost <= best_cost + 1e-9 && cand == best {
                 agreements += 1;
@@ -766,6 +807,13 @@ impl CubeCode {
                 break;
             }
         }
+        scratch.put_u32s(perm);
+        scratch.put_f64s(y_u);
+        scratch.put_f64s(y_v);
+        scratch.put_bools(u_word);
+        scratch.put_bools(c1_word);
+        scratch.put_bools(cand);
+        scratch.put_f64s(agreeing);
         (best_cost, runner_up_cost, pruned_bound, distance_certified)
     }
 
@@ -823,7 +871,7 @@ impl CubeCode {
         let runner_up_cost = if decoder.paths() > 1 { decoder.metric(1) } else { f64::INFINITY };
         let pruned_bound = decoder.pruned_min();
         let cost = disagreement_cost(&word, &y);
-        let distance_certified = is_ml_certified(&word, &y, min_distance);
+        let distance_certified = is_ml_certified(&word, &y, min_distance, &mut Vec::new());
         Ok(SoftDecision {
             message: message(&word),
             cost,
@@ -838,11 +886,16 @@ impl CubeCode {
     /// reading (0.0, an erasure, when it was not sent).
     fn vertex_readings(&self, received: &[f64], zero_vertex_llr: f64) -> Vec<f64> {
         let mut y = vec![0.0; self.cw_len + 1];
+        self.vertex_readings_into(received, zero_vertex_llr, &mut y);
+        y
+    }
+
+    /// `vertex_readings` into `y` (length `cw_len + 1`, all zeros).
+    fn vertex_readings_into(&self, received: &[f64], zero_vertex_llr: f64, y: &mut [f64]) {
         y[0] = zero_vertex_llr;
         for (&r, &vertex) in received.iter().zip(&self.bit_to_cube) {
             y[vertex as usize] = r;
         }
-        y
     }
 }
 
@@ -856,6 +909,12 @@ impl CubeCode {
 #[derive(Debug, Default)]
 pub struct RmScratch {
     decoders: Vec<Option<Box<dyn ListDecode>>>,
+    // Working buffers for ensemble decoding, lent out and returned within one decode (a pool
+    // rather than fixed fields because the Plotkin recursion needs one set per level).
+    // Once they have grown to a code's sizes, ensemble decoding allocates only its result.
+    f64s: Vec<Vec<f64>>,
+    bools: Vec<Vec<bool>>,
+    u32s: Vec<Vec<u32>>,
 }
 
 impl RmScratch {
@@ -875,16 +934,56 @@ impl RmScratch {
             .get_or_insert_with(|| new_list_decoder(dims, list_size))
             .as_mut()
     }
+
+    /// A pooled buffer of `len` zeros; hand it back with `put_f64s`.
+    fn take_f64s(&mut self, len: usize) -> Vec<f64> {
+        let mut v = self.f64s.pop().unwrap_or_default();
+        v.clear();
+        v.resize(len, 0.0);
+        v
+    }
+
+    fn put_f64s(&mut self, v: Vec<f64>) {
+        self.f64s.push(v);
+    }
+
+    /// A pooled buffer of `len` `false`s; hand it back with `put_bools`.
+    fn take_bools(&mut self, len: usize) -> Vec<bool> {
+        let mut v = self.bools.pop().unwrap_or_default();
+        v.clear();
+        v.resize(len, false);
+        v
+    }
+
+    fn put_bools(&mut self, v: Vec<bool>) {
+        self.bools.push(v);
+    }
+
+    /// A pooled buffer of `len` zeros; hand it back with `put_u32s`.
+    fn take_u32s(&mut self, len: usize) -> Vec<u32> {
+        let mut v = self.u32s.pop().unwrap_or_default();
+        v.clear();
+        v.resize(len, 0);
+        v
+    }
+
+    fn put_u32s(&mut self, v: Vec<u32>) {
+        self.u32s.push(v);
+    }
 }
 
-/// A random invertible `dims x dims` matrix over GF(2), as its columns.
-fn random_invertible(dims: u32, seed: &mut u64) -> Vec<u32> {
+/// A random invertible `dims x dims` matrix over GF(2), as its columns (the first `dims`
+/// entries; `dims <= 32`).
+fn random_invertible(dims: u32, seed: &mut u64) -> [u32; 32] {
     let mask = ((1u64 << dims) - 1) as u32;
     loop {
-        let columns: Vec<u32> = (0..dims).map(|_| splitmix64(seed) as u32 & mask).collect();
+        let mut columns = [0u32; 32];
+        for c in &mut columns[..dims as usize] {
+            *c = splitmix64(seed) as u32 & mask;
+        }
         // Gaussian elimination on a copy: invertible iff every column adds a new pivot.
         let mut basis = [0u32; 32];
-        let independent = columns.iter().all(|&c| {
+        let independent = columns[..dims as usize].iter().all(|&c| {
             let mut c = c;
             while c != 0 {
                 let top = 31 - c.leading_zeros() as usize;
@@ -912,7 +1011,10 @@ fn splitmix64(state: &mut u64) -> u64 {
 }
 
 /// A soft decision with evidence about whether to trust it.
-#[derive(Debug, Clone, PartialEq)]
+///
+/// `SoftDecision::default()` is an empty decision to pass to the `*_into` decoders, which
+/// overwrite every field and reuse its `message` buffer.
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct SoftDecision {
     pub message: Bits,
     /// Sum of `|llr|` over the bits where the decoded codeword disagrees with the received signs.
@@ -939,10 +1041,11 @@ fn disagreement_cost(word: &[bool], llrs: &[f64]) -> f64 {
 /// so at least `min_distance - |D|` are places where `word` agrees, and the other codeword
 /// pays for each of them. If even the cheapest such places cost more than `word` does,
 /// no codeword is cheaper.
-fn is_ml_certified(word: &[bool], llrs: &[f64], min_distance: usize) -> bool {
+/// `agreeing` is a working buffer (cleared here) so repeated checks need not allocate.
+fn is_ml_certified(word: &[bool], llrs: &[f64], min_distance: usize, agreeing: &mut Vec<f64>) -> bool {
     let mut cost = 0.0;
     let mut disagreements = 0;
-    let mut agreeing: Vec<f64> = Vec::with_capacity(llrs.len());
+    agreeing.clear();
     for (&c, &l) in word.iter().zip(llrs) {
         if c != (l > 0.0) {
             cost += l.abs();

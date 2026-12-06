@@ -161,6 +161,36 @@ impl ReedMuller {
             scratch,
         )
     }
+
+    /// Like [`decode_soft_ensemble_checked_with_scratch`](Self::decode_soft_ensemble_checked_with_scratch),
+    /// but writes into `out` and reuses its `message` buffer. Once `scratch` and `out` have
+    /// grown to this code's sizes (after a few decodes), a decode allocates nothing.
+    ///
+    /// ```
+    /// use ecc_hypercube::{ReedMuller, RmScratch, SoftDecision};
+    ///
+    /// let rm = ReedMuller::new(3, 7)?;
+    /// let (mut scratch, mut out) = (RmScratch::new(), SoftDecision::default());
+    /// let codeword = rm.encode(&vec![true; rm.message_len()])?;
+    /// let llrs: Vec<f64> = codeword.iter().map(|&b| if b { 2.0 } else { -2.0 }).collect();
+    /// rm.decode_soft_ensemble_checked_into(&llrs, 4, 8, &mut scratch, &mut out)?;
+    /// assert!(out.message.iter().all(|&b| b));
+    /// # Ok::<(), ecc_hypercube::Error>(())
+    /// ```
+    pub fn decode_soft_ensemble_checked_into(
+        &self,
+        received: &[f64],
+        list_size: usize,
+        ensemble_size: usize,
+        scratch: &mut RmScratch,
+        out: &mut SoftDecision,
+    ) -> Result<(), Error> {
+        if received.len() != self.block_len() {
+            return Err(Error::Length { expected: self.block_len(), got: received.len() });
+        }
+        let (&zero_llr, rest) = received.split_last().unwrap();
+        self.code.decode_soft_ensemble_with_zero_into(rest, zero_llr, list_size, ensemble_size, scratch, out)
+    }
 }
 
 #[cfg(test)]

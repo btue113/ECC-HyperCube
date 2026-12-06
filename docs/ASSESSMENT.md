@@ -9,7 +9,7 @@ A summary of every measurement in [RESULTS.md](RESULTS.md), and what it adds up 
 | Use | Code | Why |
 | :--- | :--- | :--- |
 | Hard decisions, `n` = 255–4095 | `EgCyclic` | Lower WER than equal-rate BCH, faster than `lib/bch.c` on noisy blocks, under 1 KB of tables, no allocation |
-| Short soft blocks, `n ≤ 256` | RM ensemble | Closest to the limit of anything measured; needs no noise estimate |
+| Short soft blocks, `n ≤ 256` | RM ensemble | Closest to the limit of anything measured; needs no noise estimate; no allocation once warm |
 | Medium soft blocks, `n` = 512–2048 | `HypercubeGldpc` | Lowest p99.9 decode time, no wrong answer ever passed as valid, no allocation |
 
 The last row is established against polar codes only. At these lengths the incumbent for data channels is LDPC (5G NR, WiFi, DVB), which has not been measured yet.
@@ -88,9 +88,9 @@ The best short-block coding gain measured. Which configuration you run decides w
   - Unaffected by a wrong noise estimate: its min-sum arithmetic ignores LLR scale (measured at (128, 64)).
   - ≤ 0.04 dB lost at 5–6-bit input.
   - Pure-noise worst case 36 / 67 µs: about 15× shorter than `ASCL128`'s, about 2× longer than `SCL8`'s.
+  - No allocation once its scratch is warm (`decode_soft_ensemble_checked_into`), with 15 / 27 KB of scratch at `n` = 128 / 256 ([footprint](RESULTS.md#memory-footprint)).
 - **Limits:**
   - **No error detection.** An outer CRC-8 catches every error, but costs 0.58 dB at `n = 128` (more than its lead over `ASCL128`) and 0.23 dB at `n = 256` (about its lead).
-  - **Allocates during decode:** 35–42 allocations and up to 8.2 KB of heap per decode at `n ≤ 256`, and 1,388 allocations at `n = 512` ([footprint](RESULTS.md#memory-footprint)).
   - **`n = 512`:** only 3 of 292 errors are ML errors, which strongly suggests most of the 0.73 dB gap is decoder loss rather than the code's. It also costs 0.10–0.24 ms on average and 1.6–4.7 ms at p99.9. `n = 256` is the practical ceiling today.
 
 ## 3. `EgCyclic` (n = 255, 1023, 4095)
@@ -117,6 +117,6 @@ An affine-line LDPC code on the `8 × 8 × 8` cube over `GF(8)`, removed before 
 ## Next steps, in order
 
 1. **Blind noise-scale estimate for `HypercubeGldpc`:** opt-in, from moments of the block's own LLRs (e.g. Pauluzzi & Beaulieu, 2000). `examples/mismatch.rs` already measures the effect: the estimate must remove the ±6 dB losses and cost nothing at Δ = 0.
-2. **Zero-allocation RM decoding:** move every per-decode buffer into `RmScratch`. Profile allocations by call site first: the buffers in `src/cube_code.rs` cover `n ≤ 256`, but cannot explain 1,388 allocations at `n = 512`.
+2. **Zero-allocation RM decoding: done.** Profiling showed the allocations came from per-decode working buffers and from the random relabelling matrices (most of the 1,388 at `n = 512`); both now live in `RmScratch`, decisions are bit-identical, and `tests/zero_alloc.rs` guards it.
 3. **An LDPC baseline at `n` = 512–2048:** decides whether GLDPC's place holds.
 4. **The GLDPC floor:** record the positions of the stuck bits to see whether the same small structures recur, then try an interleaver change (which changes the code and needs every GLDPC result re-measured) or post-processing of unconverged blocks.

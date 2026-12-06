@@ -206,18 +206,19 @@ The received LLRs are quantized to `b` bits (sign and magnitude, `2^(b−1) − 
 
 ### Memory footprint
 
-Heap bytes, measured with a counting allocator (`examples/footprint.rs`, [`footprint.csv`](wer/footprint.csv)), on noisy words near each code's WER `10⁻⁴` and, for the RM ensemble, also on pure noise, after 40 warm-up decodes:
+Heap bytes, measured with a counting allocator (`examples/footprint.rs`, [`footprint.csv`](wer/footprint.csv)), on noisy words near each code's WER `10⁻⁴` and, for the RM ensemble, also on pure noise, after 400 warm-up decodes:
 
 | Code | Tables (held by the code) | Scratch (caller-owned) | Heap during one decode | Allocations per decode |
 | :--- | ---: | ---: | ---: | ---: |
 | `EgCyclic` (255 / 1023 / 4095) `decode_packed` | 104 / 264 / 776 B | none | 0 | 0 |
 | `HypercubeGldpc` (512 / 1024 / 2048, rate 1/2) | 26.6 / 69.5 / 205 KB | 8 / 16 / 32 KB | 0 | 0 |
-| RM ensemble `8×4` (128, 64) | 4.5 KB | 10.9 KB | up to 4.1 KB | up to 35 |
-| RM ensemble `8×4` (256, 163) | 9.6 KB | 18.6 KB | up to 8.2 KB | up to 42 |
-| RM ensemble `16×4` (512, 256) | 16.8 KB + 17.7 KB built on first use | 49.2 KB | up to 18.7 KB | up to 1,388 |
+| RM ensemble `8×4` (128, 64) `decode_soft_ensemble_checked_into` | 4.5 KB | 15.2 KB | 0 | 0 |
+| RM ensemble `8×4` (256, 163) `decode_soft_ensemble_checked_into` | 9.6 KB | 26.6 KB | 0 | 0 |
+| RM ensemble `16×4` (512, 256) `decode_soft_ensemble_checked_into` | 16.8 KB + 17.9 KB built on first use | 75.6 KB | 0 | 0 |
 
-- **`EgCyclic` and `HypercubeGldpc` decode with no allocation** once the scratch exists, so their memory is fixed at construction: suitable for `no_std` targets with a static heap.
-- **The RM ensemble allocates during decoding,** even with a reused, warmed-up `RmScratch`, and how much depends on the received word (list growth and early stops). On a real-time or embedded target, size its heap for the worst case above.
+- **Every decoder here decodes with no allocation** once its scratch exists, so memory is fixed after warm-up: suitable for `no_std` targets with a static heap. `tests/zero_alloc.rs` checks this with a counting allocator.
+- **The RM ensemble's scratch grows during its first decodes:** its list buffers grow only when a word needs more room than any before it, so it takes a few hundred decodes, including some worst-case (pure-noise) words, to reach the sizes above. To fix the memory up front, warm it on noise before going live. The `*_into` method writes into a caller-owned `SoftDecision` and reuses its message buffer; the other RM methods return a new message, one allocation per decode.
+- Before version 0.6.0 the RM ensemble allocated during every decode (up to 35 / 42 / 1,388 times at `n` = 128 / 256 / 512) for its working buffers and relabelling matrices; those now live in `RmScratch`. Its decisions are bit-identical, and it runs about 1–4% faster.
 - Stack use and the structs themselves (`size_of`) are not counted.
 
 ## Library tour
