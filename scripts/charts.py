@@ -176,11 +176,14 @@ def soft_wer(panels=SOFT_PANELS, cols=3, height=1000, keep=None, title=None, sub
 
 
 def two_row(top, bottom, panels, title, subtitle, x_title, x_ranges, top_y, bottom_y, top_range, bottom_range,
-            ref=True, height=960):
-    """Stack a 1-row figure of error rates (`top`) over a 1-row figure of decode times (`bottom`), same panels."""
+            ref=True, height=960, third=None):
+    """Stack a 1-row figure of error rates (`top`) over a 1-row figure of decode times (`bottom`), same panels.
+    `third` = (figure, y title, y range) adds a third row under `bottom`."""
     cols = len(panels)
-    fig = make_subplots(rows=2, cols=cols, shared_xaxes=True, shared_yaxes=True, vertical_spacing=0.08,
-                        horizontal_spacing=0.04, row_heights=[0.6, 0.4])
+    nrows = 3 if third else 2
+    fig = make_subplots(rows=nrows, cols=cols, shared_xaxes=True, shared_yaxes=True,
+                        vertical_spacing=0.06 if third else 0.08, horizontal_spacing=0.04,
+                        row_heights=[0.46, 0.27, 0.27] if third else [0.6, 0.4])
     fig.update_layout(
         width=1200, height=height, template="plotly_white", paper_bgcolor="white", plot_bgcolor="white",
         font=dict(family=FONT, size=14, color=INK), hovermode="closest", hoverlabel=dict(font=dict(family=FONT, size=13)),
@@ -192,18 +195,19 @@ def two_row(top, bottom, panels, title, subtitle, x_title, x_ranges, top_y, bott
     axis_col = lambda name: 1 if name in ("x", None) else int(name[1:])
     for tr in top.data:
         fig.add_trace(tr, row=1, col=axis_col(tr.xaxis))
-    for tr in bottom.data:
-        tr.showlegend = False
-        fig.add_trace(tr, row=2, col=axis_col(tr.xaxis))
+    for r, part in enumerate([bottom] + ([third[0]] if third else []), start=2):
+        for tr in part.data:
+            tr.showlegend = False
+            fig.add_trace(tr, row=r, col=axis_col(tr.xaxis))
     for i, p in enumerate(panels):
         ax = "" if i == 0 else str(i + 1)
         fig.add_annotation(text=f"n, k = {p}", xref=f"x{ax} domain", yref=f"y{ax} domain", x=0.0, y=1.06,
                            xanchor="left", yanchor="bottom", showarrow=False, font=dict(size=15, color=INK))
         if ref:
             ref_line(fig, 1, i + 1)
-        for r in (1, 2):
+        for r in range(1, nrows + 1):
             fig.update_xaxes(range=x_ranges[i], row=r, col=i + 1)
-        fig.update_xaxes(title_text=x_title, row=2, col=i + 1)
+        fig.update_xaxes(title_text=x_title, row=nrows, col=i + 1)
     fig.update_xaxes(gridcolor=GRID, zeroline=False, linecolor=MUTED, ticks="outside", tickcolor=MUTED, color=MUTED,
                      showline=True)
     fig.update_yaxes(gridcolor=GRID, zeroline=False, linecolor=MUTED, color=MUTED, showline=True, type="log",
@@ -212,36 +216,46 @@ def two_row(top, bottom, panels, title, subtitle, x_title, x_ranges, top_y, bott
     fig.update_yaxes(range=bottom_range, dtick=1, row=2, exponentformat="none")
     fig.update_yaxes(title_text=top_y, row=1, col=1)
     fig.update_yaxes(title_text=bottom_y, row=2, col=1)
+    if third:
+        fig.update_yaxes(range=third[2], dtick=1, row=3, exponentformat="none")
+        fig.update_yaxes(title_text=third[1], row=3, col=1)
     return fig
 
 
-def soft_overview(panels, keep, title, subtitle, bottom_range):
+def soft_overview(panels, keep, title, subtitle):
     wer = rows("wer.csv")
     ranges = []
     for p in panels:
         xs = [float(d["ebn0"]) for d in wer if d["panel"] == p]
         ranges.append([min(xs) - 0.75, max(xs) + 0.15])
+    lat = [d for d in rows("latency.csv") if d["panel"] in panels and keep(d["series"])]
+    lo = math.floor(math.log10(min(float(d["us"]) for d in lat)) * 2) / 2
+    hi = math.ceil(math.log10(max(float(d["p999_us"]) for d in lat)) * 2) / 2
     return two_row(soft_wer(panels, cols=len(panels), height=620, keep=keep),
                    soft_latency(panels, cols=len(panels), keep=keep), panels, title, subtitle, "Eb/N0 (dB)", ranges,
-                   "Word error rate", "µs per word (1 thread)", [-6, 0], bottom_range)
+                   "Word error rate", "Mean µs per word", [-6, 0], [lo, hi], height=1180,
+                   third=(soft_latency(panels, cols=len(panels), keep=keep, stat="p999_us"), "p99.9 µs per word",
+                          [lo, hi]))
 
 
 def rm_overview():
     return soft_overview(["(128, 64)", "(256, 163)"], lambda s_: s_.startswith(("RM", "Polar")),
                          "RM ensemble vs. 5G polar codes on short messages",
-                         "Top: word error rate, BPSK/AWGN, same payload k. Bottom: decode time per word on one Apple M3 "
-                         "Pro core, at the same points. Polar: AFF3CT, 5G construction plus CRC-11.<br>The RM ensemble "
-                         "has the lowest error rate; near WER 10⁻⁴ its fast 8×4 setting decodes as fast as SCL8 or "
-                         "faster,<br>while adaptive ASCL128 is faster still. Dashed grey: finite-length limit. Dotted: WER 10⁻⁴.", [-0.3, 2.3])
+                         "Top: word error rate, BPSK/AWGN, same payload k. Middle and bottom: mean and p99.9 decode time per word, "
+                         "each word timed on its own<br>on one Apple M3 Pro core, at the same points. Polar: AFF3CT, 5G "
+                         "construction plus CRC-11. The RM ensemble has the lowest error rate;<br>near WER 10⁻⁴ its 8×4 "
+                         "setting is 2.6–4.3× faster than SCL8 on average but 1.3–2.2× slower at p99.9. "
+                         "Dashed grey: finite-length limit. Dotted: WER 10⁻⁴.")
 
 
 def gldpc_overview():
     return soft_overview(["(512, 256)", "(1024, 513)", "(2048, 1025)"], lambda s_: s_.startswith(("GLDPC", "Polar")),
                          "Hypercube GLDPC vs. 5G polar codes on medium blocks",
-                         "Top: word error rate, BPSK/AWGN, rate ½. Bottom: decode time per word on one Apple M3 Pro "
-                         "core, at the same points.<br>Polar: AFF3CT plus CRC-11 (5G construction; Gaussian approximation "
-                         "at n = 2048). GLDPC reaches about the same error rate as SCL8 2.4–4.4× faster,<br>and needs no "
-                         "CRC: it detects its own failures. Dashed grey: finite-length limit. Dotted: WER 10⁻⁴.", [0, 2.3])
+                         "Top: word error rate, BPSK/AWGN, rate ½. Middle and bottom: mean and p99.9 decode time per word, each word "
+                         "timed on its own on one Apple M3 Pro core.<br>Polar: AFF3CT plus CRC-11 (5G construction; "
+                         "Gaussian approximation at n = 2048). Near WER 10⁻⁴ GLDPC is 2.7–6.1× faster than SCL8 on "
+                         "average<br>and 1.3–2.6× at p99.9; above WER 10⁻³ its p99.9 is the full 50 iterations. "
+                         "Dashed grey: finite-length limit. Dotted: WER 10⁻⁴.")
 
 
 def eg_overview():
@@ -261,25 +275,27 @@ def eg_overview():
                    [-7, 0], [-0.7, 2.3])
 
 
-def soft_latency(panels=SOFT_PANELS, cols=3, keep=None):
+def soft_latency(panels=SOFT_PANELS, cols=3, keep=None, stat="us"):
     data = [d for d in rows("latency.csv") if keep is None or keep(d["series"])]
     wer = rows("wer.csv")
-    fig = base_figure(panels, cols, 980, "Decode time: ecc-hypercube vs. 5G polar codes, one thread",
-                      "Mean pure-decode µs per word on one Apple M3 Pro core, at the same points as the WER chart. "
-                      "Polar: AFF3CT decode_siho.")
+    which = "Mean" if stat == "us" else "p99.9 (1 word in 1,000 is slower)"
+    fig = base_figure(panels, cols, 980, f"Decode time, {which.split()[0]}: ecc-hypercube vs. 5G polar codes, one thread",
+                      f"{which} pure-decode µs per word on one Apple M3 Pro core, each word timed on its own, at the "
+                      "same points as the WER chart. Polar: AFF3CT decode_siho.")
     seen = set()
     for i, panel in enumerate(panels):
         r, c = i // cols + 1, i % cols + 1
         series = sorted({d["series"] for d in data if d["panel"] == panel}, key=list(SOFT_FAMILY).index)
         for s in series:
-            pts = sorted((float(d["ebn0"]), float(d["us"])) for d in data if d["panel"] == panel and d["series"] == s)
+            pts = sorted((float(d["ebn0"]), float(d[stat])) for d in data if d["panel"] == panel and d["series"] == s)
             werat = {float(w["ebn0"]): float(w["wer"]) for w in wer if w["panel"] == panel and w["series"] == s}
             add_series(fig, r, c, SOFT_FAMILY[s], s, [p[0] for p in pts], [p[1] for p in pts],
-                       [f"{us:,.1f} µs per word  (WER {werat.get(x, float('nan')):.1e})" for x, us in pts], seen,
+                       [f"{'mean' if stat == 'us' else 'p99.9'} {us:,.1f} µs per word  "
+                        f"(WER {werat.get(x, float('nan')):.1e})" for x, us in pts], seen,
                        "Eb/N0 %{x:.2f} dB")
         fig.update_xaxes(dtick=0.5, title_text="Eb/N0 (dB)" if r == 2 else None, row=r, col=c)
     fig.update_yaxes(dtick=1)
-    fig.update_yaxes(title_text="Decode time per word (µs)", col=1)
+    fig.update_yaxes(title_text=f"{which.split()[0]} decode time per word (µs)", col=1)
     return fig
 
 
@@ -414,6 +430,7 @@ def main():
     save(gldpc_overview(), "gldpc_overview")
     save(eg_overview(), "eg_overview")
     save(soft_latency(), "latency_curves")
+    save(soft_latency(stat="p999_us"), "latency_p999")
     save(realtime(), "realtime")
     save(hard("wer", "Hard decision: EgCyclic vs. equal-rate BCH, binary symmetric channel",
               "Word error rate vs. bit flip rate, single-block decoding. BCH: exact tail P(errors > t) of the "

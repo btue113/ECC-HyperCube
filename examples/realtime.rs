@@ -67,6 +67,14 @@ struct Stats {
 }
 
 fn stats(mut us: Vec<f64>) -> Stats {
+    if us.is_empty() {
+        return Stats {
+            mean: 0.0,
+            p99: 0.0,
+            p999: 0.0,
+            max: 0.0,
+        };
+    }
     us.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let at = |q: f64| us[((us.len() as f64 - 1.0) * q).round() as usize];
     Stats {
@@ -142,6 +150,89 @@ fn run(
     );
 }
 
+fn seed(kind: &str, x: u64) -> u64 {
+    match kind {
+        "rm" => 0x52_4d00 + x,
+        "gldpc" => 0x474c_0000 + x,
+        _ => 0x4167_3300 + x,
+    }
+}
+
+/// RM(r, m) ensemble, `copies` × list `list`: it always returns a codeword, so every error is
+/// undetected and every noise block is "valid".
+fn rm_trial(r: u32, m: u32, copies: usize, list: usize, db: f64) -> (usize, usize, Trial<'static>) {
+    let rm = ReedMuller::new(r, m).unwrap();
+    let (n, k) = (rm.block_len(), rm.message_len());
+    let s = sigma(db, n, k);
+    let mut scratch = RmScratch::new();
+    let trial: Trial = Box::new(move |rng, noise_only| {
+        let msg: Vec<bool> = (0..k).map(|_| rng.next() & 1 == 1).collect();
+        let cw = if noise_only {
+            vec![false; n]
+        } else {
+            rm.encode(&msg).unwrap()
+        };
+        let y = channel(&cw, s, noise_only, rng);
+        let t = Instant::now();
+        let d = rm
+            .decode_soft_ensemble_checked_with_scratch(&y, list, copies, &mut scratch)
+            .unwrap();
+        let us = t.elapsed().as_secs_f64() * 1e6;
+        (d.message != msg, true, us)
+    });
+    (n, k, trial)
+}
+
+/// Hypercube GLDPC, rate 1/2, 50 iterations.
+fn gldpc_trial(n: usize, db: f64) -> (usize, usize, Trial<'static>) {
+    let code = HypercubeGldpc::new(n, GldpcRate::Rate1_2).unwrap();
+    let k = code.message_len();
+    let s = sigma(db, n, k);
+    let mut scratch = code.scratch();
+    let trial: Trial = Box::new(move |rng, noise_only| {
+        let msg: Vec<bool> = (0..k).map(|_| rng.next() & 1 == 1).collect();
+        let cw = if noise_only {
+            vec![false; n]
+        } else {
+            code.encode(&msg).unwrap()
+        };
+        let y: Vec<f32> = channel(&cw, s, noise_only, rng)
+            .iter()
+            .map(|&v| v as f32)
+            .collect();
+        let t = Instant::now();
+        let d = code.decode_soft_with_scratch(&y, 50, &mut scratch).unwrap();
+        let us = t.elapsed().as_secs_f64() * 1e6;
+        (d.message != msg, d.converged, us)
+    });
+    (n, k, trial)
+}
+
+/// Ag3LineCode (512, 223), 50 iterations.
+fn ag3_trial(db: f64) -> (usize, usize, Trial<'static>) {
+    let code = Ag3LineCode::frob9_512();
+    let (n, k) = (code.codeword_len(), code.message_len());
+    let s = sigma(db, n, k);
+    let mut scratch = code.scratch();
+    let trial: Trial = Box::new(move |rng, noise_only| {
+        let msg: Vec<bool> = (0..k).map(|_| rng.next() & 1 == 1).collect();
+        let cw = if noise_only {
+            vec![false; n]
+        } else {
+            code.encode(&msg).unwrap()
+        };
+        let y: Vec<f32> = channel(&cw, s, noise_only, rng)
+            .iter()
+            .map(|&v| v as f32)
+            .collect();
+        let t = Instant::now();
+        let d = code.decode_soft_with_scratch(&y, 50, &mut scratch).unwrap();
+        let us = t.elapsed().as_secs_f64() * 1e6;
+        (d.message != msg, d.converged, us)
+    });
+    (n, k, trial)
+}
+
 fn main() {
     let scale: f64 = std::env::var("REALTIME_SCALE")
         .ok()
@@ -153,6 +244,38 @@ fn main() {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(3);
+    // One point, no header and no pure-noise blocks, for scripts/latency_tails.py:
+    //     realtime point rm <r> <m> <copies> <list> <ebn0> <words>
+    //     realtime point gldpc <n> <ebn0> <words>
+    //     realtime point ag3 <ebn0> <words>
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("point") {
+        let num =
+            |i: usize| -> f64 { args[i].parse().expect("a number; see examples/realtime.rs") };
+        let (n, k, db, words, trial, sd) = match args[1].as_str() {
+            "rm" => {
+                let (r, m, copies, list) = (
+                    num(2) as u32,
+                    num(3) as u32,
+                    num(4) as usize,
+                    num(5) as usize,
+                );
+                let (n, k, t) = rm_trial(r, m, copies, list, num(6));
+                (n, k, num(6), num(7), t, seed("rm", m as u64))
+            }
+            "gldpc" => {
+                let (n, k, t) = gldpc_trial(num(2) as usize, num(3));
+                (n, k, num(3), num(4), t, seed("gldpc", n as u64))
+            }
+            "ag3" => {
+                let (n, k, t) = ag3_trial(num(2));
+                (n, k, num(2), num(3), t, seed("ag3", 0))
+            }
+            other => panic!("unknown decoder {other}; see examples/realtime.rs"),
+        };
+        run(&args[1], n, k, db, words as usize, 0, repeats, trial, sd);
+        return;
+    }
     println!(
         "decoder,n,k,ebn0,words,mean_us,p99_us,p999_us,max_us,errors,undetected,\
          noise_words,noise_mean_us,noise_p99_us,noise_p999_us,noise_max_us,noise_accepted"
@@ -165,27 +288,10 @@ fn main() {
         (4, 8, 8, 3.6, 100_000.0, 3_000.0),
         (4, 9, 16, 2.7, 20_000.0, 1_000.0),
     ] {
-        let rm = ReedMuller::new(r, m).unwrap();
-        let (n, k) = (rm.block_len(), rm.message_len());
-        let s = sigma(db, n, k);
-        let mut scratch = RmScratch::new();
-        let trial: Trial = Box::new(move |rng, noise_only| {
-            let msg: Vec<bool> = (0..k).map(|_| rng.next() & 1 == 1).collect();
-            let cw = if noise_only {
-                vec![false; n]
-            } else {
-                rm.encode(&msg).unwrap()
-            };
-            let y = channel(&cw, s, noise_only, rng);
-            let t = Instant::now();
-            let d = rm
-                .decode_soft_ensemble_checked_with_scratch(&y, 4, copies, &mut scratch)
-                .unwrap();
-            let us = t.elapsed().as_secs_f64() * 1e6;
-            (d.message != msg, true, us)
-        });
+        let (n, k, trial) = rm_trial(r, m, copies, 4, db);
+        let label = format!("RM ensemble {copies}×4");
         run(
-            &format!("RM ensemble {copies}×4"),
+            &label,
             n,
             k,
             db,
@@ -193,7 +299,7 @@ fn main() {
             w(noise),
             repeats,
             trial,
-            0x52_4d00 + m as u64,
+            seed("rm", m as u64),
         );
     }
 
@@ -203,28 +309,10 @@ fn main() {
         (1024, 2.45, 200_000.0, 3_000.0),
         (2048, 2.1, 100_000.0, 2_000.0),
     ] {
-        let code = HypercubeGldpc::new(n, GldpcRate::Rate1_2).unwrap();
-        let k = code.message_len();
-        let s = sigma(db, n, k);
-        let mut scratch = code.scratch();
-        let trial: Trial = Box::new(move |rng, noise_only| {
-            let msg: Vec<bool> = (0..k).map(|_| rng.next() & 1 == 1).collect();
-            let cw = if noise_only {
-                vec![false; n]
-            } else {
-                code.encode(&msg).unwrap()
-            };
-            let y: Vec<f32> = channel(&cw, s, noise_only, rng)
-                .iter()
-                .map(|&v| v as f32)
-                .collect();
-            let t = Instant::now();
-            let d = code.decode_soft_with_scratch(&y, 50, &mut scratch).unwrap();
-            let us = t.elapsed().as_secs_f64() * 1e6;
-            (d.message != msg, d.converged, us)
-        });
+        let (n, k, trial) = gldpc_trial(n, db);
+        let label = format!("GLDPC ({n}, {k})");
         run(
-            &format!("GLDPC ({n}, {k})"),
+            &label,
             n,
             k,
             db,
@@ -232,43 +320,22 @@ fn main() {
             w(noise),
             repeats,
             trial,
-            0x474c_0000 + n as u64,
+            seed("gldpc", n as u64),
         );
     }
 
     // Ag3LineCode (512, 223), 50 iterations.
-    {
-        let code = Ag3LineCode::frob9_512();
-        let (n, k) = (code.codeword_len(), code.message_len());
-        let db = 2.45;
-        let s = sigma(db, n, k);
-        let mut scratch = code.scratch();
-        let trial: Trial = Box::new(move |rng, noise_only| {
-            let msg: Vec<bool> = (0..k).map(|_| rng.next() & 1 == 1).collect();
-            let cw = if noise_only {
-                vec![false; n]
-            } else {
-                code.encode(&msg).unwrap()
-            };
-            let y: Vec<f32> = channel(&cw, s, noise_only, rng)
-                .iter()
-                .map(|&v| v as f32)
-                .collect();
-            let t = Instant::now();
-            let d = code.decode_soft_with_scratch(&y, 50, &mut scratch).unwrap();
-            let us = t.elapsed().as_secs_f64() * 1e6;
-            (d.message != msg, d.converged, us)
-        });
-        run(
-            "Ag3 (512, 223)",
-            n,
-            k,
-            db,
-            w(100_000.0),
-            w(5_000.0),
-            repeats,
-            trial,
-            0x4167_3300,
-        );
-    }
+    let db = 2.45;
+    let (n, k, trial) = ag3_trial(db);
+    run(
+        "Ag3 (512, 223)",
+        n,
+        k,
+        db,
+        w(100_000.0),
+        w(5_000.0),
+        repeats,
+        trial,
+        seed("ag3", 0),
+    );
 }

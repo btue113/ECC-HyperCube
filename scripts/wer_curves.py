@@ -4,8 +4,10 @@
     # 1. Measure (slow: about an hour on an 8-core laptop). Needs the `wer` example and AFF3CT.
     cargo build --release --example wer
     python3 scripts/wer_curves.py measure --aff3ct /path/to/aff3ct/build/bin/aff3ct
-    # 2. Single-thread decode latency at every measured point -> docs/wer/latency.csv (~15 min)
-    python3 scripts/wer_curves.py measure-latency --aff3ct /path/to/aff3ct/build/bin/aff3ct
+    # 2. Single-thread per-block decode times at every measured point -> docs/wer/latency.csv
+    #    (~30 min). Needs the `realtime` example and scripts/aff3ct_realtime built.
+    cargo build --release --example realtime
+    python3 scripts/wer_curves.py measure-latency --aff3ct-dir /path/to/aff3ct
     # 3. Chart both CSVs (interactive HTML + static SVG previews): see scripts/charts.py
     python3 scripts/charts.py
 
@@ -16,9 +18,10 @@ README tables (n = 2048 uses the Gaussian-approximation construction, since the 
 tables stop at 1024). A series stops once a point falls below WER 1e-4. Ag3 (512, 223) sits in the
 n = 512 panel with its own k and a finer Eb/N0 grid.
 
-Latency is timed on one thread at every (panel, series, Eb/N0) point in wer.csv: the mean decode
-time per word over about 2 s of decoding (ours: `WER_THREADS=1 examples/wer`; polar: AFF3CT
-`-t 1 --sim-stats`, the `decode_siho` average, i.e. pure decode).
+Latency is timed on one thread at every (panel, series, Eb/N0) point in wer.csv, each block's
+decode on its own: mean, p99 and p99.9 over about 2 s of decoding and at least 5,000 blocks, the
+smallest of each over 3 runs of the same blocks (ours: `examples/realtime.rs point`; polar:
+`scripts/aff3ct_realtime point`, AFF3CT's `decode_siho` alone, i.e. pure decode).
 """
 import argparse
 import csv
@@ -32,7 +35,8 @@ ROOT = os.path.dirname(HERE)
 OUT_DIR = os.path.join(ROOT, "docs", "wer")
 CSV_PATH = os.path.join(OUT_DIR, "wer.csv")
 LAT_CSV_PATH = os.path.join(OUT_DIR, "latency.csv")
-LAT_BUDGET_US = 2e6  # about 2 s of decode time per point
+LAT_BUDGET_US = 2e6  # about 2 s of decode time per point and repeat
+LAT_REPEATS = 3  # keep the smallest of each statistic over 3 runs of the same blocks
 
 # Panels: (title, n, k, Eb/N0 grid, series). Series: (label, kind, args).
 PANELS = [
@@ -109,33 +113,47 @@ def run_polar(n, k, args, db, aff3ct):
     raise RuntimeError("could not parse AFF3CT output:\n" + out[-1500:])
 
 
-def time_ours(kind, sargs, db, wer_bin):
-    """Single-thread mean decode µs per word; sizes the run from a short probe."""
-    def run(words):
-        cmd = ours_cmd(kind, sargs, db, wer_bin) + [str(words), str(10**12)]
-        env = dict(os.environ, WER_THREADS="1")
-        out = subprocess.run(cmd, capture_output=True, text=True, check=True, env=env).stdout
-        return float(re.search(r"([\d.]+) µs/word/thread", out).group(1))
-
-    probe = run(100)
-    words = int(min(20000, max(300, LAT_BUDGET_US / max(probe, 1e-3))))
-    return run(words), words
+def _point(cmd, env, cwd=None):
+    """Run one harness point; returns (mean, p99, p99.9) µs from its CSV line."""
+    out = subprocess.run(cmd, capture_output=True, text=True, check=True, env=env, cwd=cwd).stdout
+    cols = next(csv.reader([out.strip().splitlines()[-1]]))
+    return float(cols[5]), float(cols[6]), float(cols[7])
 
 
-def time_polar(n, k, sargs, db, aff3ct):
-    """AFF3CT single-thread pure decode time (`decode_siho` average, µs per frame)."""
-    dec, lst = sargs
-    frames = 20000
-    cmd = [aff3ct, "-C", "POLAR", "-N", str(n), "-K", str(k + 11), "--enc-fb-gen-method", "5G" if n <= 1024 else "GA",  # 5G tables stop at 1024
-           "--crc-type", "11-5G", "-D", dec, "-L", str(lst), "-m", f"{db}", "-M", f"{db}",
-           "-e", str(10**9), "-n", str(frames), "-t", "1", "--ter-freq", "0", "--sim-stats"]
-    out = subprocess.run(cmd, capture_output=True, text=True).stdout
-    for line in out.splitlines():
-        if "decode_siho" in line:
-            cols = [c.strip() for c in line.replace("||", "|").split("|")]
-            # ... | AVERAGE Mb/s | MIN | MAX | AVERAGE us | MIN us | MAX us
-            return float(cols[-3]), frames
-    raise RuntimeError("no decode_siho row in AFF3CT output:\n" + out[-1500:])
+def _words(probe_us):
+    """About LAT_BUDGET_US of decoding, and at least 5,000 blocks so p99.9 is not the maximum."""
+    return int(min(100_000, max(5_000, LAT_BUDGET_US / max(probe_us, 1e-3))))
+
+
+def time_ours(kind, sargs, db, realtime_bin):
+    """Single-thread per-block decode times (examples/realtime.rs point mode)."""
+    if kind == "rm":
+        r, m, copies, lst = sargs
+        spec = ["rm", str(r), str(m), str(copies), str(lst)]
+    elif kind == "gldpc":
+        spec = ["gldpc", str(sargs[0])]
+    else:
+        spec = ["ag3"]
+
+    def run(words, repeats):
+        env = dict(os.environ, REALTIME_REPEATS=str(repeats))
+        return _point([realtime_bin, "point", *spec, f"{db}", str(words)], env)
+
+    words = _words(run(300, 1)[0])
+    return run(words, LAT_REPEATS), words
+
+
+def time_polar(n, k, sargs, db, harness, aff3ct_dir):
+    """Single-thread per-frame decode_siho times (scripts/aff3ct_realtime point mode)."""
+    dec, _ = sargs
+    env = dict(os.environ, AFF3CT_CLI_PATH=aff3ct_dir)
+
+    def run(words, repeats):
+        cmd = [harness, "point", str(n), str(k), f"{db}", dec, "1" if n > 1024 else "0", str(words), str(repeats)]
+        return _point(cmd, env, aff3ct_dir)
+
+    words = _words(run(300, 1)[0])
+    return run(words, LAT_REPEATS), words
 
 
 def measure_latency(args):
@@ -153,18 +171,19 @@ def measure_latency(args):
     with open(LAT_CSV_PATH, "a", newline="") as fh:
         w = csv.writer(fh)
         if new:
-            w.writerow(["panel", "series", "n", "k", "ebn0", "words", "us"])
+            w.writerow(["panel", "series", "n", "k", "ebn0", "words", "us", "p99_us", "p999_us"])
         for title, label, db in points:
             if (title, label, db) in done:
                 continue
             n, k, kind, sargs = meta[(title, label)]
             if kind == "polar":
-                us, words = time_polar(n, k, sargs, db, args.aff3ct)
+                (us, p99, p999), words = time_polar(n, k, sargs, db, args.harness, args.aff3ct_dir)
             else:
-                us, words = time_ours(kind, sargs, db, args.wer)
-            w.writerow([title, label, n, k, db, words, f"{us:.3f}"])
+                (us, p99, p999), words = time_ours(kind, sargs, db, args.realtime)
+            w.writerow([title, label, n, k, db, words, f"{us:.3f}", f"{p99:.3f}", f"{p999:.3f}"])
             fh.flush()
-            print(f"{title:<12} {label:<24} {db:5.2f} dB  {us:10.2f} µs  ({words} words, 1 thread)", flush=True)
+            print(f"{title:<12} {label:<24} {db:5.2f} dB  mean {us:9.2f}  p99.9 {p999:9.2f} µs  ({words} words)",
+                  flush=True)
 
 
 def measure(args):
@@ -205,8 +224,9 @@ def main():
     m.add_argument("--wer", default=os.path.join(ROOT, "target", "release", "examples", "wer"))
     m.add_argument("--aff3ct", required=True)
     lm = sub.add_parser("measure-latency")
-    lm.add_argument("--wer", default=os.path.join(ROOT, "target", "release", "examples", "wer"))
-    lm.add_argument("--aff3ct", required=True)
+    lm.add_argument("--realtime", default=os.path.join(ROOT, "target", "release", "examples", "realtime"))
+    lm.add_argument("--harness", default=os.path.join(HERE, "aff3ct_realtime", "aff3ct_realtime"))
+    lm.add_argument("--aff3ct-dir", required=True, help="AFF3CT source checkout (holds the 5G frozen-bit tables)")
     args = p.parse_args()
     {"measure": measure, "measure-latency": measure_latency}[args.cmd](args)
 

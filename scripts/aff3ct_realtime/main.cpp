@@ -27,6 +27,7 @@ using API = tools::API_polar_dynamic_seq<int, float>;
 struct TStats { double mean, p99, p999, max; };
 
 static TStats stats(std::vector<double> us) {
+	if (us.empty()) return {0, 0, 0, 0};
 	std::sort(us.begin(), us.end());
 	auto at = [&](double q) { return us[(size_t)std::llround((us.size() - 1) * q)]; };
 	double sum = 0;
@@ -114,6 +115,15 @@ static void run(const std::string& label, int N, int k, double db, bool ascl, bo
 }
 
 int main(int argc, char** argv) {
+	// One point, no pure-noise blocks, for scripts/latency_tails.py:
+	//     aff3ct_realtime point <N> <k> <ebn0> SCL|ASCL <ga 0|1> <words> [repeats]
+	if (argc > 1 && std::string(argv[1]) == "point") {
+		if (argc < 8) { std::fprintf(stderr, "usage: aff3ct_realtime point N k ebn0 SCL|ASCL ga words [repeats]\n"); return 2; }
+		const bool ascl = std::string(argv[5]) == "ASCL";
+		run(argv[5], std::atoi(argv[2]), std::atoi(argv[3]), std::atof(argv[4]), ascl, std::atoi(argv[6]) != 0,
+		    std::atol(argv[7]), 0, argc > 8 ? std::atoi(argv[8]) : 3);
+		return 0;
+	}
 	const int repeats = argc > 1 ? std::atoi(argv[1]) : 3;
 	const double scale = std::getenv("REALTIME_SCALE") ? std::atof(std::getenv("REALTIME_SCALE")) : 1.0;
 	auto w = [&](double x) { return std::max(1000L, (long)(x * scale)); };

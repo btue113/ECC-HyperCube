@@ -49,9 +49,9 @@ assert!(decision.converged);
 [![Word error rate and single-thread decode time vs. Eb/N0 for the RM ensemble and 5G polar codes at n = 128 and 256](docs/wer/rm_overview.svg)](https://btue113.github.io/ECC-HyperCube/wer/rm_overview.html)
 
 - **Lower error rate:** 0.49–0.61 dB better than 5G polar codes with list decoding (`SCL8` + CRC-11), and 0.12–0.29 dB better than adaptive list decoding (`ASCL128`), at `n ≤ 256`; 0.45–0.59 dB from the theoretical limit.
-- **Fast enough:** near WER `10⁻⁴` the `8×4` ensemble decodes `(128, 64)` in about 3 µs on one thread, 3× faster than `SCL8`, and matches `SCL8`'s speed at `(256, 163)` (bottom row).
+- **Fast on average, slower in the tail:** near WER `10⁻⁴` the `8×4` ensemble averages 2.1 µs per word at `(128, 64)` and 6.6 µs at `(256, 163)` on one thread, 4.3× and 2.6× faster than `SCL8` (middle row). Its slowest words take longer, though: its p99.9 (1 word in 1,000 is slower) is 1.3× and 2.2× `SCL8`'s, which does the same work on every word (bottom row).
 - **Can prove its answer:** it certifies when no other codeword is closer to what was received.
-- **Trade-offs:** adaptive `ASCL128` decodes faster on average near WER `10⁻⁴`: 3–12× faster than the `8×4` setting and 4–19× faster than `32×8`; no built-in error detection; and decoding slows to hundreds of µs at `n ≥ 512`.
+- **Trade-offs:** adaptive `ASCL128` decodes faster on average near WER `10⁻⁴` (1.6–3× faster than the `8×4` setting, 2–7× faster than `32×8`), though at higher error rates its p99.9 jumps to 0.4–0.9 ms; no built-in error detection; and at `n ≥ 512` decoding takes about 0.1 ms on average and over 1 ms at p99.9.
 
 ```rust
 use ecc_hypercube::ReedMuller;
@@ -70,9 +70,9 @@ if decision.certified { /* provably the maximum-likelihood message */ }
 [![Word error rate and single-thread decode time vs. Eb/N0 for Hypercube GLDPC and 5G polar codes at n = 512, 1024 and 2048](docs/wer/gldpc_overview.svg)](https://btue113.github.io/ECC-HyperCube/wer/gldpc_overview.html)
 
 - **Detects its own failures:** no undetected errors in about 30 million decoded words, and no false accepts in millions of noise-only trials, with no CRC. A list decoder with an 11-bit CRC, by comparison, accepts roughly 8 × 2⁻¹¹ ≈ 0.4% of noise-only inputs (an estimate: each of its 8 candidates passes the CRC by chance with probability 2⁻¹¹).
-- **Fast and predictable:** at about the same error rate as `SCL8`, 2.4–4.4× faster on one thread (bottom row); even the worst case (all 50 iterations) takes about 0.33 ms at `n = 1024`.
+- **Fast, with a bounded tail:** near WER `10⁻⁴`, 2.7–6.1× faster than `SCL8` on average (middle row) and 1.3–2.6× faster at p99.9 (bottom row). A word that fails runs all 50 iterations, so once WER rises above about `10⁻³` the p99.9 is that full budget: 0.14, 0.27 and 0.54 ms at `n = 512`, 1024 and 2048, 2.7–4× `SCL8`'s. The budget is also the worst case.
 - **Close on error rate:** within 0.27 dB of `SCL8` + CRC-11 at `n = 512`, within 0.12 dB at `n = 1024`, and slightly ahead of it at `n = 2048`.
-- **Trade-offs:** adaptive `ASCL128` is 3–7× faster on average and 0.06–0.6 dB better; GLDPC sits 1.1–1.4 dB from the theoretical limit.
+- **Trade-offs:** adaptive `ASCL128` is 1.3–2.9× faster on average near WER `10⁻⁴` and 0.06–0.6 dB better, but its p99.9 is higher and its worst case is milliseconds ([Real-time behaviour](#real-time-behaviour)); GLDPC sits 1.1–1.4 dB from the theoretical limit.
 
 ```rust
 use ecc_hypercube::{GldpcRate, HypercubeGldpc};
