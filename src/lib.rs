@@ -17,8 +17,10 @@
 //!
 //! The library builds without the standard library (it needs `alloc`): turn off the default
 //! `std` feature. Without `std`, [`CubeCode`] and [`ReedMuller`] keep their lazily built tables
-//! and shared list-decoder scratch in `core::cell` types, so they are not `Sync`; pass your
-//! own [`RmScratch`] to the `*_with_scratch` methods to decode from several places.
+//! and shared list-decoder scratch in `core::cell` types inside the struct, so they are not
+//! `Sync`, whichever method you call: to decode from several threads or interrupt handlers,
+//! give each context its own `CubeCode` / `ReedMuller` (or guard one with your own lock).
+//! [`HypercubeGldpc`], [`Ag3LineCode`] and [`EgCyclic`] stay `Send + Sync` either way.
 //! The `cubecode` command-line tool needs `std`.
 
 #![no_std]
@@ -90,4 +92,26 @@ pub fn parse_bits(s: &str) -> Result<Bits, Error> {
 
 pub fn format_bits(bits: &[bool]) -> String {
     bits.iter().map(|&b| if b { '1' } else { '0' }).collect()
+}
+
+/// Which codes can be shared between threads: checked at compile time, with and without `std`.
+#[cfg(test)]
+mod thread_safety {
+    use super::*;
+
+    fn send_sync<T: Send + Sync>() {}
+    fn send<T: Send>() {}
+
+    #[test]
+    fn codes_are_send_and_sync() {
+        send_sync::<HypercubeGldpc>();
+        send_sync::<Ag3LineCode>();
+        send_sync::<EgCyclic>();
+        send::<RmScratch>(); // one per thread: it moves between threads but is not shared
+        #[cfg(feature = "std")]
+        {
+            send_sync::<CubeCode>();
+            send_sync::<ReedMuller>();
+        }
+    }
 }

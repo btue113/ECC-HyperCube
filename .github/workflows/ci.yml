@@ -47,5 +47,5 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build the library without std for a bare-metal target
         run: cargo build --lib --no-default-features --target thumbv7em-none-eabihf
-      - name: Test the library without std (core::cell caches)
-        run: cargo test --release --lib --no-default-features
+      - name: Test without std (unit, integration and doc tests; core::cell caches)
+        run: cargo test --release --no-default-features
