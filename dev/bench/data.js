@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796019246898,
+  "lastUpdate": 1796524712204,
   "repoUrl": "https://github.com/btue113/ECC-HyperCube",
   "entries": {
     "ecc-hypercube decode time": [
@@ -2556,6 +2556,72 @@ window.BENCHMARK_DATA = {
             "value": 21.09,
             "unit": "us/word",
             "extra": "95.2% of baseline (raw 31.16 vs 31.83 us/word); 6 / 500 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bomot113@gmail.com",
+            "name": "Tue Bui",
+            "username": "btue113"
+          },
+          "committer": {
+            "email": "bomot113@gmail.com",
+            "name": "Tue Bui",
+            "username": "btue113"
+          },
+          "distinct": true,
+          "id": "96a6418033323d78dcad2dc9b69a5963c641ef81",
+          "message": "Decode-time charts: per-word p99.9 next to the mean\n\nThe overview charts showed only the mean decode time, which hides the slow\nwords of every decoder that stops early. latency.csv is now measured one word\nat a time (examples/realtime.rs and scripts/aff3ct_realtime gain a point\nmode; wer_curves.py measure-latency drives them) with mean, p99 and p99.9,\nsmallest of 3 runs, and includes the faster RM list decoder.\n\nrm_overview and gldpc_overview gain a p99.9 row; RESULTS gets a p99.9 chart.\nREADME speed bullets now name the statistic: near WER 1e-4 the RM 8x4\nensemble is 2.6-4.3x faster than SCL8 on average but 1.3-2.2x slower at\np99.9; GLDPC is 2.7-6.1x faster on average and 1.3-2.6x at p99.9, and above\nWER 1e-3 its p99.9 is the full 50-iteration budget.",
+          "timestamp": "2026-12-05T17:48:32-08:00",
+          "tree_id": "3d5764db6671500e4868f79e8f5a33babf22d81a",
+          "url": "https://github.com/btue113/ECC-HyperCube/commit/96a6418033323d78dcad2dc9b69a5963c641ef81"
+        },
+        "date": 1796524711827,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "hard decode (255,163) 7 flips",
+            "value": 9.648,
+            "unit": "us/word",
+            "extra": "101.0% of baseline (raw 9.67 vs 9.56 us/word); 0 / 20000 word errors; AMD EPYC 9V45 96-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "hard decode (4095,2510) 31 flips",
+            "value": 598.253,
+            "unit": "us/word",
+            "extra": "100.0% of baseline (raw 597.98 vs 597.65 us/word); 0 / 500 word errors; AMD EPYC 9V45 96-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(3,7) (128,64) SCL-8 3.0 dB",
+            "value": 8.27,
+            "unit": "us/word",
+            "extra": "51.2% of baseline (raw 8.31 vs 16.28 us/word); 25 / 4000 word errors; AMD EPYC 9V45 96-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(3,7) (128,64) ensemble 8x8 3.0 dB",
+            "value": 6.131,
+            "unit": "us/word",
+            "extra": "60.3% of baseline (raw 6.23 vs 10.32 us/word); 1 / 4000 word errors; AMD EPYC 9V45 96-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(4,8) (256,163) ensemble 8x8 3.5 dB",
+            "value": 14.996,
+            "unit": "us/word",
+            "extra": "46.6% of baseline (raw 14.98 vs 32.26 us/word); 0 / 2000 word errors; AMD EPYC 9V45 96-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(4,9) (512,256) ensemble 4x16 3.0 dB",
+            "value": 104.931,
+            "unit": "us/word",
+            "extra": "54.2% of baseline (raw 105.26 vs 195.17 us/word); 1 / 500 word errors; AMD EPYC 9V45 96-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "GLDPC (1024,513) 2.0 dB",
+            "value": 21.084,
+            "unit": "us/word",
+            "extra": "95.1% of baseline (raw 20.91 vs 21.82 us/word); 6 / 500 word errors; AMD EPYC 9V45 96-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
           }
         ]
       }
