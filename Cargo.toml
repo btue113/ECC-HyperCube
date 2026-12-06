@@ -26,6 +26,20 @@ required-features = ["std"]
 name = "cli"
 required-features = ["std"] # runs the cubecode binary
 
+# These share one ReedMuller across threads, which needs the std feature (without it the
+# code's caches are core::cell types, so it is not Sync).
+[[example]]
+name = "mismatch"
+required-features = ["std"]
+
+[[example]]
+name = "quantize"
+required-features = ["std"]
+
+[[example]]
+name = "ml_bound"
+required-features = ["std"]
+
 [[bench]]
 name = "codec"
 harness = false
