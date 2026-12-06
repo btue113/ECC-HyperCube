@@ -184,8 +184,8 @@ fn rm_trial(r: u32, m: u32, copies: usize, list: usize, db: f64) -> (usize, usiz
 }
 
 /// Hypercube GLDPC, rate 1/2, 50 iterations.
-fn gldpc_trial(n: usize, db: f64) -> (usize, usize, Trial<'static>) {
-    let code = HypercubeGldpc::new(n, GldpcRate::Rate1_2).unwrap();
+fn gldpc_trial(n: usize, rate: GldpcRate, db: f64) -> (usize, usize, Trial<'static>) {
+    let code = HypercubeGldpc::new(n, rate).unwrap();
     let k = code.message_len();
     let s = sigma(db, n, k);
     let mut scratch = code.scratch();
@@ -221,7 +221,7 @@ fn main() {
         .unwrap_or(3);
     // One point, no header and no pure-noise blocks, for scripts/latency_tails.py:
     //     realtime point rm <r> <m> <copies> <list> <ebn0> <words>
-    //     realtime point gldpc <n> <ebn0> <words>
+    //     realtime point gldpc <n> <ebn0> <words>        (rate 1/2; gldpc38 for rate 3/8)
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("point") {
         let num =
@@ -237,8 +237,13 @@ fn main() {
                 let (n, k, t) = rm_trial(r, m, copies, list, num(6));
                 (n, k, num(6), num(7), t, seed("rm", m as u64))
             }
-            "gldpc" => {
-                let (n, k, t) = gldpc_trial(num(2) as usize, num(3));
+            "gldpc" | "gldpc38" => {
+                let rate = if args[1] == "gldpc" {
+                    GldpcRate::Rate1_2
+                } else {
+                    GldpcRate::Rate3_8
+                };
+                let (n, k, t) = gldpc_trial(num(2) as usize, rate, num(3));
                 (n, k, num(3), num(4), t, seed("gldpc", n as u64))
             }
             other => panic!("unknown decoder {other}; see examples/realtime.rs"),
@@ -279,7 +284,7 @@ fn main() {
         (1024, 2.45, 200_000.0, 3_000.0),
         (2048, 2.1, 100_000.0, 2_000.0),
     ] {
-        let (n, k, trial) = gldpc_trial(n, db);
+        let (n, k, trial) = gldpc_trial(n, GldpcRate::Rate1_2, db);
         let label = format!("GLDPC ({n}, {k})");
         run(
             &label,

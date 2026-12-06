@@ -111,6 +111,45 @@ The visual walkthroughs live in the [blog series](https://tuebui.com/series/erro
 
 An affine-line LDPC code (9 directions of 8-point lines on the `8 × 8 × 8` cube over `GF(8)`, flooding normalized + offset min-sum) was part of the crate until version 0.6.0 was prepared, and was removed before release. It reached WER `10⁻⁴` 0.89 dB from the limit at 22.7 µs mean and 59 µs p99.9 per word, needed no noise estimate (≤ 0.10 dB under ±6 dB mismatch), and decoded without allocating, but it had no clear win: `ASCL128` matched its gap at 6× less mean time, GLDPC decoded 4.6× faster with clean detection (Ag3 left 1.3–3% of failures undetected), and the construction exists only at `n = 512`. Code, data and charts are at the git tag [`ag3-final`](https://github.com/btue113/ECC-HyperCube/tree/ag3-final).
 
+## Soft-decision results: vs. 5G NR LDPC
+
+At `n` = 512–2048 the codes deployed for data are LDPC, so `HypercubeGldpc` is also measured against the 5G NR LDPC codes at exactly its `(n, k)`, built per 3GPP TS 38.212 and decoded by [AFF3CT](https://aff3ct.github.io/) v3.0.2.
+
+[![Word error rate of Hypercube GLDPC and 5G NR LDPC with layered sum-product and min-sum decoders, with and without CRC-16, at six (n, k)](wer/nr_ldpc.svg)](https://btue113.github.io/ECC-HyperCube/wer/nr_ldpc.html)
+
+*[Interactive version](https://btue113.github.io/ECC-HyperCube/wer/nr_ldpc.html). The 5G NR code for each `(n, k)`: base graph 2, the smallest lifting size `Z` with `Kb·Z ≥ k`, filler bits, the first `2Z` systematic bits punctured, and `n` bits taken from the circular buffer (redundancy version 0), written as one parity-check matrix by [`scripts/nr_ldpc.py`](../scripts/nr_ldpc.py). The script downloads TS 38.212 from the 3GPP archive at run time and checks that every code has dimension exactly `k`. Decoders: AFF3CT's layered sum-product (50 iterations) and layered normalized min-sum (factor 0.75, 20 iterations, the kind 5G hardware runs), one frame at a time, through [`scripts/aff3ct_ldpc`](../scripts/aff3ct_ldpc/main.cpp), which agrees with AFF3CT's own simulator on its WiMAX (576, 288) code within noise. All-zero codewords (exact for these symmetric decoders), ~100 errors per point. Data: [`nr_ldpc.csv`](wer/nr_ldpc.csv), [`nr_ldpc_timing.csv`](wer/nr_ldpc_timing.csv).*
+
+An LDPC syndrome check passes some wrong codewords as valid: here 0.2–6.6% of min-sum errors and 3–22% of sum-product errors. GLDPC passed none (0 in 1.17×10⁹ words). 5G therefore attaches a CRC, CRC-16 at these sizes, which costs payload. So LDPC is shown both ways: carrying the payload alone, and carrying the payload plus CRC-16 inside the same `n`. A CRC of 16 bits lets through about 1 in 65,000 of the wrong codewords that reach it, so the CRC rows have no undetected errors to speak of.
+
+**Eb/N0 that GLDPC needs at WER `10⁻⁴` minus what 5G NR LDPC needs** (positive: LDPC is better; ±0.05 dB is noise):
+
+| `(n, k)` | GLDPC at `10⁻⁴` | vs. min-sum | vs. min-sum + CRC-16 | vs. sum-product | vs. sum-product + CRC-16 |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `(256, 97)` | 3.50 dB | +0.01 | **−0.65** | +0.32 | **−0.40** |
+| `(512, 193)` | 2.79 dB | +0.04 | **−0.26** | +0.35 | +0.01 |
+| `(512, 257)` | 2.95 dB | +0.08 | **−0.26** | +0.25 | −0.05 |
+| `(1024, 385)` | 2.29 dB | +0.06 | **−0.12** | +0.41 | +0.27 |
+| `(1024, 513)` | 2.44 dB | +0.08 | **−0.10** | +0.33 | +0.15 |
+| `(2048, 1025)` | 2.08 dB | +0.16 | +0.05 | +0.45 | +0.37 |
+
+**Decode time per frame at each decoder's own WER `10⁻⁴` point, mean / p99.9, one frame at a time on one core:**
+
+| `(n, k)` | GLDPC | LDPC min-sum | LDPC min-sum + CRC-16 | LDPC sum-product |
+| :--- | :---: | :---: | :---: | :---: |
+| `(256, 97)` | **2.1 / 6.5 µs** | 6.0 / 13 µs | 6.0 / 13 µs | 53 / 149 µs |
+| `(512, 193)` | **6.0 / 20 µs** | 16 / 35 µs | 21 / 48 µs | 135 / 322 µs |
+| `(512, 257)` | **4.9 / 16 µs** | 15 / 34 µs | 20 / 46 µs | 122 / 272 µs |
+| `(1024, 385)` | **17 / 44 µs** | 42 / 97 µs | 39 / 78 µs | 320 / 637 µs |
+| `(1024, 513)` | **15 / 46 µs** | 38 / 80 µs | 38 / 74 µs | 305 / 680 µs |
+| `(2048, 1025)` | **41 / 107 µs** | 105 / 216 µs | 141 / 284 µs | 761 / 1,579 µs |
+
+- **Against the deployed configuration (min-sum + CRC-16), GLDPC is better or even at every size:** 0.10–0.26 dB ahead at `n` = 512–1024, 0.65 dB at `(256, 97)` where the CRC is a large share of the payload, and even at `n = 2048` (0.05 dB). It is 2.3–4.1× faster on average and 1.6–2.9× at p99.9, and needs no CRC.
+- **Against LDPC's best decoder (sum-product + CRC-16), GLDPC is behind at `n ≥ 1024`** by 0.15–0.37 dB, even at `n = 512`, and ahead at `(256, 97)`. That decoder takes 52–774 µs per frame in AFF3CT, 19–25× GLDPC's time.
+- **Without a CRC, LDPC is better everywhere:** by 0.01–0.16 dB with min-sum and 0.25–0.45 dB with sum-product, while passing up to 22% of its errors as valid. If an application tolerates undetected errors, or has its own outer check, LDPC wins on error rate.
+- **Worst case (pure noise, every iteration):** LDPC min-sum stops at 20 iterations (44–329 µs), GLDPC runs 50 (139–560 µs at `n` = 512–2048), so min-sum has the shorter worst case. No pure-noise frame came out as a codeword: LDPC 0 of 2,000 per code, GLDPC 0 of 10,000.
+- **At low error rates the order turns.** LDPC sum-product at `(2048, 1025)` stops improving near `10⁻⁶`: 14 errors in 2×10⁷ words at 2.5 dB (`7×10⁻⁷`), 13 of them wrong codewords that pass every check, the mark of low-weight codewords ([`nr_ldpc_floor.csv`](wer/nr_ldpc_floor.csv); the punctured columns were checked to be independent, so these are real codewords, not an artifact of puncturing). GLDPC at the same Eb/N0 is at `5.7×10⁻⁷` and still falling (`1.7×10⁻⁷` at 2.75 dB), every failure detected. Below about `10⁻⁶` GLDPC is as good or better, and its failures stay visible.
+- **These are AFF3CT's single-frame decoders, in software.** AFF3CT is faster when it decodes several frames at once with SIMD, which the single-block rule here leaves out, and hardware LDPC decoders are faster still by orders of magnitude. Read the times as algorithms compared in software on one core.
+
 ## Real-time behaviour
 
 Hardware and real-time receivers are sized for the slowest block, not the average one, and a decoder that returns a wrong answer silently costs more than one that says it failed. So every decoder, including AFF3CT's 5G polar decoders, is also measured on tail latency, worst case and error detection, one block at a time on one thread, each near its own WER `10⁻⁴`.
@@ -428,6 +467,23 @@ Run each polar code with the same payload `k` as the row it compares against, pl
 - Downlink CRC: `--crc-type 24-5GC` with `-K` = `k + 24`.
 - `n = 2048`: `--enc-fb-gen-method GA` (the 5G tables stop at 1024).
 - WER is the `FER` column. Pure decode time is the average `decode_siho` latency in the `--sim-stats` table.
+
+### Soft decision: vs. 5G NR LDPC
+
+```sh
+# the 5G NR codes at each (n, k), and with a CRC-16 inside: k + 16 (downloads TS 38.212 once)
+for nk in "256 97" "512 193" "1024 385" "512 257" "1024 513" "2048 1025" \
+          "256 113" "512 209" "1024 401" "512 273" "1024 529" "2048 1041"; do
+  python3 scripts/nr_ldpc.py $nk                                 # target/nr_ldpc/nr_<n>_<K>.{alist,punct}
+done
+AFF3CT=/path/to/aff3ct scripts/aff3ct_ldpc/build.sh              # static AFF3CT build, as for aff3ct_realtime
+L=scripts/aff3ct_ldpc/aff3ct_ldpc; T=target/nr_ldpc
+$L wer $T/nr_1024_513.alist $T/nr_1024_513.punct 513 spa:50 1.75,2.0,2.25,2.5,2.75 2000000 100
+$L wer $T/nr_1024_529.alist $T/nr_1024_529.punct 529/513 nms:0.75:20 2.0,2.25,2.5,2.75 2000000 100   # + CRC-16
+# ... every code with spa:50 and nms:0.75:20, appended to docs/wer/nr_ldpc.csv; then on an idle machine:
+python3 scripts/nr_ldpc_bench.py                                 # docs/wer/nr_ldpc_timing.csv
+cargo run --release --example realtime -- point gldpc38 512 2.792 20000   # GLDPC rate 3/8 timing (gldpc38_timing.csv)
+```
 
 ### Robustness, limits and footprint
 

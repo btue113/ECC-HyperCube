@@ -12,7 +12,7 @@ A summary of every measurement in [RESULTS.md](RESULTS.md), and what it adds up 
 | Short soft blocks, `n ≤ 256` | RM ensemble | Closest to the limit of anything measured; needs no noise estimate; no allocation once warm |
 | Medium soft blocks, `n` = 512–2048 | `HypercubeGldpc` | Lowest p99.9 decode time, no wrong answer ever passed as valid, no allocation, no noise estimate needed with `LlrScaleEstimator` |
 
-The last row is established against polar codes only. At these lengths the incumbent for data channels is LDPC (5G NR, WiFi, DVB), which has not been measured yet.
+The last row also holds against the 5G NR LDPC codes at the same `(n, k)` ([details](RESULTS.md#soft-decision-results-vs-5g-nr-ldpc)), with a qualification: it holds against LDPC as deployed, with its CRC-16 and a min-sum decoder. LDPC's sum-product decoder is 0.15–0.37 dB better at `n ≥ 1024`, at about 20× GLDPC's software decode time.
 
 ## Soft decoding at WER 10⁻⁴
 
@@ -72,6 +72,13 @@ The strongest systems code here, against polar.
   - Rescaling the LLRs first with `LlrScaleEstimator` (moments of the received block; opt-in) removes the dependence: every mismatch from −6 to +6 dB decodes as well as the exact `σ²`.
   - Tracked over about 10 blocks (the default), it costs nothing measurable on any GLDPC code. Estimating each block on its own costs nothing at rate ½ but 0.05–0.3 dB on the short rate-3/8 codes, where one block is too few samples. The simulated channel is stationary, so tracking lag on a fading channel is not measured.
 
+- **Against 5G NR LDPC** at the same `(n, k)` (AFF3CT's layered decoders, [details](RESULTS.md#soft-decision-results-vs-5g-nr-ldpc)):
+  - LDPC's syndrome check passes some wrong codewords as valid (0.2–6.6% of min-sum errors, 3–22% of sum-product errors), so 5G attaches a CRC-16. Against min-sum + CRC-16, GLDPC is 0.10–0.26 dB better at `n` = 512–1024, 0.65 dB better at `(256, 97)` and even at `n = 2048`, while 2.3–4.1× faster on average and 1.6–2.9× at p99.9.
+  - Against sum-product + CRC-16, GLDPC is 0.15–0.37 dB behind at `n ≥ 1024`, even at 512 and ahead at 256; that decoder is 19–25× slower in AFF3CT.
+  - Without any CRC, LDPC is better by 0.01–0.16 dB (min-sum) or 0.25–0.45 dB (sum-product), with undetected errors.
+  - LDPC min-sum has the shorter worst case (20 iterations against GLDPC's 50).
+  - At low error rates the order turns: LDPC sum-product at `(2048, 1025)` stalls near `10⁻⁶` (`7×10⁻⁷` at 2.5 dB, 13 of 14 errors passing every check), where GLDPC is at `5.7×10⁻⁷` and still falling, every failure detected.
+
 ## 2. RM ensemble (n = 128, 256)
 
 The best short-block coding gain measured. Which configuration you run decides whether you also get speed.
@@ -108,7 +115,7 @@ An affine-line LDPC code on the `8 × 8 × 8` cube over `GF(8)`, removed before 
 
 ## What these results do not cover
 
-- **LDPC.** At `n` = 512–2048 the standard codes are LDPC (5G NR, WiFi, DVB). Until they are measured, GLDPC's place is established against polar only.
+- **Other LDPC codes and decoders.** Only 5G NR LDPC (base graph 2) was measured, with AFF3CT's single-frame layered decoders. WiFi and DVB codes, multi-frame SIMD decoders and hardware LDPC decoders were not.
 - **Hardware.** Every time is software. The detection, noise-acceptance, quantization and noise-estimate results hold on any platform; the times compare algorithms in software.
 - **Fixed-point decoders.** Only the input was quantized; the decoders' internal message widths are a separate question.
 - **One machine, single runs.** Times move by about ±15%; error counts near `10⁻⁴` are small (1–20 per point in the real-time runs), so detection rates there are indicative.
@@ -117,5 +124,5 @@ An affine-line LDPC code on the `8 × 8 × 8` cube over `GF(8)`, removed before 
 
 1. **Blind noise-scale estimate for `HypercubeGldpc`: done.** `LlrScaleEstimator` (M2M4 moments; Pauluzzi & Beaulieu, 2000) removes the ±6 dB losses and costs nothing when tracked over recent blocks.
 2. **Zero-allocation RM decoding: done.** Profiling showed the allocations came from per-decode working buffers and from the random relabelling matrices (most of the 1,388 at `n = 512`); both now live in `RmScratch`, decisions are bit-identical, and `tests/zero_alloc.rs` guards it.
-3. **An LDPC baseline at `n` = 512–2048:** decides whether GLDPC's place holds.
+3. **An LDPC baseline: done.** 5G NR LDPC at every GLDPC `(n, k)`, with and without CRC-16, under two AFF3CT decoders (above).
 4. **The GLDPC floor:** record the positions of the stuck bits to see whether the same small structures recur, then try an interleaver change (which changes the code and needs every GLDPC result re-measured) or post-processing of unconverged blocks.

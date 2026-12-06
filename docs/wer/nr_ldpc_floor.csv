@@ -1,0 +1,2 @@
+decoder,n,k,ebn0,words,errors,undetected,wer
+"5G NR LDPC spa:50 (2048, 1025)",2048,1025,2.5,20000000,14,13,7.000e-07

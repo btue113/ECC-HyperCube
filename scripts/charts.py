@@ -42,6 +42,10 @@ FAMILIES = {
     "Hypercube GLDPC": ("#6250d6", "solid", "diamond"),
     "Polar SCL8 + CRC-11 (AFF3CT)": ("#d9581f", "dash", "triangle-up"),
     "Polar ASCL128 + CRC-11 (AFF3CT)": ("#d0628e", "dash", "triangle-down"),
+    "5G NR LDPC, layered sum-product, 50 it. (AFF3CT)": ("#1b7f7a", "dash", "triangle-up"),
+    "5G NR LDPC, layered min-sum ×0.75, 20 it. (AFF3CT)": ("#c98a00", "dash", "triangle-down"),
+    "5G NR LDPC sum-product + CRC-16": ("#1b7f7a", "dot", "triangle-up-open"),
+    "5G NR LDPC min-sum + CRC-16": ("#c98a00", "dot", "triangle-down-open"),
     "EgCyclic": ("#2a78d6", "solid", "circle"),
     "BCH, next rate below EgCyclic": ("#d9581f", "dash", "triangle-up"),
     "BCH, next rate above EgCyclic": ("#d0628e", "dash", "triangle-down"),
@@ -592,6 +596,49 @@ def gldpc_floor():
     return fig
 
 
+def nr_ldpc():
+    """Hypercube GLDPC against 5G NR LDPC at the same (n, k): nr_ldpc.csv, with GLDPC from wer.csv
+    (rate 1/2) and blind_scale.csv (rate 3/8, exact sigma rows)."""
+    codes = [(256, 97), (512, 193), (1024, 385), (512, 257), (1024, 513), (2048, 1025)]
+    ldpc = rows("nr_ldpc.csv")
+    gldpc = [d for d in rows("wer.csv") if d["series"].startswith("GLDPC")]
+    gldpc += [dict(d, series=d["decoder"]) for d in rows("blind_scale.csv") if "+" not in d["decoder"]]
+
+    def fam(name):
+        crc = "+ CRC" in name
+        if name.startswith("5G NR LDPC spa"):
+            return "5G NR LDPC sum-product + CRC-16" if crc else "5G NR LDPC, layered sum-product, 50 it. (AFF3CT)"
+        return "5G NR LDPC min-sum + CRC-16" if crc else "5G NR LDPC, layered min-sum ×0.75, 20 it. (AFF3CT)"
+
+    panels = [f"({n}, {k})" for n, k in codes]
+    fig = base_figure(panels, 3, 1060, "Hypercube GLDPC vs. 5G NR LDPC at the same (n, k), BPSK/AWGN",
+                      "Word error rate vs. Eb/N0 on the payload rate k/n, ~100 word errors per point. 5G NR LDPC: base "
+                      "graph 2 rate-matched per TS 38.212<br>(2Z punctured, filler bits, circular-buffer selection), "
+                      "decoded by AFF3CT v3.0.2's layered decoders. Dashed: the LDPC code carries the payload "
+                      "alone (no CRC;<br>its syndrome check passes 0.2–22% of its errors as valid). Dotted: the payload "
+                      "plus the CRC-16 5G attaches at these sizes, inside the same n. GLDPC carries no CRC<br>and "
+                      "passed no error as valid. Dashed grey: the finite-length limit.")
+    seen = set()
+    for i, (n, k) in enumerate(codes):
+        r, c = i // 3 + 1, i % 3 + 1
+        pts = sorted((float(d["ebn0"]), int(d["errors"]), int(d["words"])) for d in gldpc
+                     if int(d["n"]) == n and int(d["k"]) == k and int(d["errors"]) > 0)
+        add_series(fig, r, c, "Hypercube GLDPC", f"GLDPC ({n}, {k})", [p[0] for p in pts], [p[1] / p[2] for p in pts],
+                   [f"WER {e / w:.2e}  ({e:,} / {w:,} words)" for _, e, w in pts], seen, "Eb/N0 %{x:.2f} dB")
+        for name in dict.fromkeys(d["decoder"] for d in ldpc if int(d["n"]) == n and int(d["k"]) == k):
+            pts = sorted((float(d["ebn0"]), int(d["errors"]), int(d["words"]), int(d["undetected"])) for d in ldpc
+                         if d["decoder"] == name and int(d["errors"]) > 0)
+            add_series(fig, r, c, fam(name), name, [p[0] for p in pts], [p[1] / p[2] for p in pts],
+                       [f"WER {e / w:.2e}  ({e:,} / {w:,} words, {u} passed as valid)" for _, e, w, u in pts], seen,
+                       "Eb/N0 %{x:.2f} dB")
+        xs = [0.5 + j * 0.025 for j in range(170)]
+        add_limit(fig, r, c, f"({n}, {k})", xs, [awgn_limit(n, k, x) for x in xs], seen)
+        ref_line(fig, r, c)
+        lo = min(float(d["ebn0"]) for d in ldpc if int(d["n"]) == n and int(d["k"]) == k)
+        fig.update_xaxes(range=[lo - 0.6, lo + 2.2], dtick=0.5, row=r, col=c)
+    return fig
+
+
 def save(fig, name):
     html = os.path.join(OUT, f"{name}.html")
     fig.write_html(html, include_plotlyjs="cdn", full_html=True,
@@ -616,6 +663,7 @@ def main():
     save(mismatch(), "mismatch")
     save(ml_bound(), "ml_bound")
     save(gldpc_floor(), "gldpc_floor")
+    save(nr_ldpc(), "nr_ldpc")
     save(hard("wer", "Hard decision: EgCyclic vs. equal-rate BCH, binary symmetric channel",
               "Word error rate vs. bit flip rate, single-block decoding. BCH: exact tail P(errors > t) of the "
               "two equal-rate BCH codes just below and above EgCyclic's rate.<br>Dashed grey: finite-length "
