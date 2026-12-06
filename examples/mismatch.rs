@@ -16,7 +16,8 @@
 //!
 //! Output, one CSV row per point: `decoder,n,k,delta_db,ebn0,words,errors,undetected,wer`.
 //! `undetected` counts wrong words the decoder reported as valid (for the RM ensemble, every error).
-use ecc_hypercube::{Ag3LineCode, GldpcRate, HypercubeGldpc, ReedMuller};
+use ecc_hypercube::{Ag3LineCode, GldpcRate, HypercubeGldpc, ReedMuller, RmScratch};
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 struct Rng(u64);
@@ -123,9 +124,13 @@ impl Decoder for Rm {
         self.0.encode(msg).unwrap()
     }
     fn decode(&self, llrs: &[f64], msg: &[bool], _cw: &[bool]) -> (bool, bool) {
-        let d = self
-            .0
-            .decode_soft_ensemble_checked(llrs, self.1, self.2)
+        // one scratch per thread: the plain call shares the code's single locked scratch
+        thread_local!(static SCRATCH: RefCell<RmScratch> = RefCell::new(RmScratch::new()));
+        let d = SCRATCH
+            .with_borrow_mut(|s| {
+                self.0
+                    .decode_soft_ensemble_checked_with_scratch(llrs, self.1, self.2, s)
+            })
             .unwrap();
         (d.message != msg, true)
     }

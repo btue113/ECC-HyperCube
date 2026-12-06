@@ -168,8 +168,8 @@ These are single runs on a desktop (about ±15% on time) and software on both si
 *Every word the ensemble decodes wrongly is checked against the codeword that was sent. If the decoder's answer fits the received LLRs at least as well (lower Σ|LLR| over disagreeing bits), a maximum-likelihood decoder would have failed on that word too. Counting those words gives a lower bound on ML's WER. Data: [`ml_bound.csv`](wer/ml_bound.csv), from `examples/ml_bound.rs`.*
 
 - **`(128, 64)`: the decoder is effectively ML.** 95–100% of its errors are ML errors, so its 0.6 dB to the finite-length limit belongs to the code, and no better decoder can recover it.
-- **`(256, 163)`:** 59% of errors are ML errors, which puts the `32×8` ensemble within about 0.1 dB of ML.
-- **`(512, 256)`:** only 3 of 290 errors are ML errors. The bound is too loose to draw, and most of the 0.75 dB gap there is the decoder's: a larger ensemble or list should still gain.
+- **`(256, 163)`:** 59–74% of errors are ML errors (26 of 35 at 3.5 dB), which puts the `32×8` ensemble within about 0.1 dB of ML.
+- **`(512, 256)`:** only 3 of 292 errors are ML errors. The bound is too loose to draw, and most of the 0.75 dB gap there is the decoder's: a larger ensemble or list should still gain.
 
 ### Error floor (GLDPC)
 
@@ -217,19 +217,19 @@ The received LLRs are quantized to `b` bits (sign and magnitude, `2^(b−1) − 
 
 ### Memory footprint
 
-Heap bytes, measured with a counting allocator (`examples/footprint.rs`, [`footprint.csv`](wer/footprint.csv)), on noisy words near each code's WER `10⁻⁴` and, for the RM ensemble, also on pure noise:
+Heap bytes, measured with a counting allocator (`examples/footprint.rs`, [`footprint.csv`](wer/footprint.csv)), on noisy words near each code's WER `10⁻⁴` and, for the RM ensemble, also on pure noise, after 40 warm-up decodes:
 
 | Code | Tables (held by the code) | Scratch (caller-owned) | Heap during one decode | Allocations per decode |
 | :--- | ---: | ---: | ---: | ---: |
 | `EgCyclic` (255 / 1023 / 4095) `decode_packed` | 104 / 264 / 776 B | none | 0 | 0 |
 | `HypercubeGldpc` (512 / 1024 / 2048, rate 1/2) | 26.6 / 69.5 / 205 KB | 8 / 16 / 32 KB | 0 | 0 |
 | `Ag3LineCode` (512, 223) | 31.5 KB | 22.5 KB | 0 | 0 |
-| RM ensemble `8×4` (128, 64) | 4.5 KB | 10.7 KB | up to 4.4 KB | up to 39 |
-| RM ensemble `8×4` (256, 163) | 9.6 KB | 18.1 KB | up to 20.4 KB | up to 45 |
-| RM ensemble `16×4` (512, 256) | 16.8 KB + 17.3 KB built on first decode | 49.2 KB | up to 19.2 KB | up to 1,383 |
+| RM ensemble `8×4` (128, 64) | 4.5 KB | 10.9 KB | up to 4.1 KB | up to 35 |
+| RM ensemble `8×4` (256, 163) | 9.6 KB | 18.6 KB | up to 8.2 KB | up to 42 |
+| RM ensemble `16×4` (512, 256) | 16.8 KB + 17.7 KB built on first use | 49.2 KB | up to 18.7 KB | up to 1,388 |
 
 - **`EgCyclic`, `HypercubeGldpc` and `Ag3LineCode` decode with no allocation** once the scratch exists, so their memory is fixed at construction: suitable for `no_std` targets with a static heap.
-- **The RM ensemble allocates during decoding,** even with a reused `RmScratch`, and how much depends on the received word (list growth and early stops). On a real-time or embedded target, size its heap for the worst case above.
+- **The RM ensemble allocates during decoding,** even with a reused, warmed-up `RmScratch`, and how much depends on the received word (list growth and early stops). On a real-time or embedded target, size its heap for the worst case above.
 - Stack use and the structs themselves (`size_of`) are not counted.
 
 ## Library tour

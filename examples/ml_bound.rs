@@ -15,7 +15,7 @@
 //! BPSK/AWGN, Eb/N0 on the payload rate k/n (`dbs` comma-separated), every core (at most 8), each
 //! point until `max_errs` word errors (default 100) or `max_words` words (default 1,000,000).
 //! Output, one CSV row per point: `code,n,k,ebn0,words,errors,ml_errors,wer,ml_lower_bound`.
-use ecc_hypercube::ReedMuller;
+use ecc_hypercube::{ReedMuller, RmScratch};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 struct Rng(u64);
@@ -81,6 +81,8 @@ fn main() {
                 let (rm, words, errors, ml_errors) = (&rm, &words, &errors, &ml_errors);
                 s.spawn(move || {
                     let mut rng = Rng(seed(m, db, t));
+                    // one scratch per thread: the plain call shares the code's single locked scratch
+                    let mut scratch = RmScratch::new();
                     while errors.load(Relaxed) < max_errs && words.fetch_add(1, Relaxed) < max_words
                     {
                         let msg: Vec<bool> = (0..k).map(|_| rng.next() & 1 == 1).collect();
@@ -90,7 +92,12 @@ fn main() {
                             .map(|&b| scale * (if b { 1.0 } else { -1.0 } + sigma * rng.gaussian()))
                             .collect();
                         let d = rm
-                            .decode_soft_ensemble_checked(&llrs, list, copies)
+                            .decode_soft_ensemble_checked_with_scratch(
+                                &llrs,
+                                list,
+                                copies,
+                                &mut scratch,
+                            )
                             .unwrap();
                         if d.message != msg {
                             errors.fetch_add(1, Relaxed);

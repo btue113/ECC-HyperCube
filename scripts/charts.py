@@ -528,7 +528,7 @@ def ml_bound():
                         "Solid: the 32×8 ensemble's word error rate. Dotted: a simulated lower bound on the ML word "
                         "error rate (words where the decoded codeword fits the received word at least as well as the "
                         "sent one,<br>so ML would fail too). Dashed grey: the finite-length limit. Decoder → ML bound "
-                        "is the decoder's loss; ML bound → limit is the code's.<br>At (512, 256) almost none of the decoder's errors are ML errors (3 of 290), so the bound is too loose to draw: the gap there is mostly the decoder's.")
+                        "is the decoder's loss; ML bound → limit is the code's.<br>At (512, 256) almost none of the decoder's errors are ML errors (3 of 292), so the bound is too loose to draw: the gap there is mostly the decoder's.")
     color = FAMILIES["RM ensemble 32×8"][0]
     seen = set()
     for c, panel in enumerate(panels, start=1):

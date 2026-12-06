@@ -6,8 +6,8 @@
 //! ```
 //!
 //! Columns: `tables` = heap held by the code after construction; `scratch` = heap held by one
-//! caller-owned scratch (`scratch()` / `RmScratch` after its first decode, when it has grown to the
-//! decoder's size); `lazy` = heap the code keeps after its first decode (tables built on first use);
+//! caller-owned scratch (`scratch()`, or an `RmScratch` after 40 warm-up decodes, when it has grown to
+//! its working size); `lazy` = heap the code itself keeps after those decodes (tables built on first use);
 //! `decode_peak` = the most heap held at once during one decode, above what was held before it;
 //! `decode_allocs` = allocations in one decode with warm scratch. Struct sizes on the stack
 //! (`size_of`) are small and left out. Words are noisy (Eb/N0 near each code's WER 1e-4) so the
@@ -141,44 +141,53 @@ fn main() {
     ] {
         let (rm, tables, _, _) = measure(|| ReedMuller::new(r, m).unwrap());
         let (n, k) = (rm.block_len(), rm.message_len());
+        let word = |noise_only: bool, rng: &mut Rng| {
+            let msg: Vec<bool> = (0..k).map(|_| rng.next() & 1 == 1).collect();
+            llrs(&rm.encode(&msg).unwrap(), db, k, noise_only, rng)
+        };
+        // warm-up: grow the scratch to its working size and let the code build any lazy tables,
+        // on noisy and pure-noise words; then split what stays into scratch and code-held state
+        let start = live();
         let mut scratch = RmScratch::new();
-        let mut lazy = 0isize;
-        let (mut peak, mut allocs) = (0isize, 0usize);
         for noise_only in [false, true] {
-            for i in 0..20 {
-                let msg: Vec<bool> = (0..k).map(|_| rng.next() & 1 == 1).collect();
-                let y = llrs(&rm.encode(&msg).unwrap(), db, k, noise_only, &mut rng);
-                let (_, held, p, a) = measure(|| {
-                    rm.decode_soft_ensemble_checked_with_scratch(&y, list, copies, &mut scratch)
-                        .unwrap()
-                });
-                // the decision itself (message bits) is freed when dropped; what stays is scratch
-                // growth plus the code's lazily built tables
-                if i == 0 && !noise_only {
-                    lazy = held;
-                } else {
-                    peak = peak.max(p);
-                    allocs = allocs.max(a);
-                }
+            for _ in 0..20 {
+                let y = word(noise_only, &mut rng);
+                drop(rm.decode_soft_ensemble_checked_with_scratch(&y, list, copies, &mut scratch));
             }
         }
-        // split what stayed after the first decode into scratch and code-held lazy state
-        let scratch_bytes = {
-            let (_, b, _, _) = measure(|| {
-                let mut fresh = RmScratch::new();
-                let msg: Vec<bool> = (0..k).map(|_| rng.next() & 1 == 1).collect();
-                let y = llrs(&rm.encode(&msg).unwrap(), db, k, true, &mut rng);
-                rm.decode_soft_ensemble_checked_with_scratch(&y, list, copies, &mut fresh)
-                    .unwrap();
-                fresh
-            });
-            b
-        };
+        let held = live() - start;
+        drop(scratch);
+        let lazy = live() - start;
+        let scratch_bytes = held - lazy;
+        // measured decodes, on a fresh scratch warmed the same way
+        let mut scratch = RmScratch::new();
+        for noise_only in [false, true] {
+            for _ in 0..20 {
+                let y = word(noise_only, &mut rng);
+                drop(rm.decode_soft_ensemble_checked_with_scratch(&y, list, copies, &mut scratch));
+            }
+        }
+        let (mut peak, mut allocs) = (0isize, 0usize);
+        for noise_only in [false, true] {
+            for _ in 0..20 {
+                let y = word(noise_only, &mut rng);
+                let (_, _, p, a) = measure(|| {
+                    drop(rm.decode_soft_ensemble_checked_with_scratch(
+                        &y,
+                        list,
+                        copies,
+                        &mut scratch,
+                    ));
+                });
+                peak = peak.max(p);
+                allocs = allocs.max(a);
+            }
+        }
         row(
             &format!("RM ensemble {copies}×{list} ({n}, {k})"),
             tables,
             scratch_bytes,
-            (lazy - scratch_bytes).max(0),
+            lazy,
             peak,
             allocs,
         );
