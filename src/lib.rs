@@ -22,6 +22,10 @@
 //! give each context its own `CubeCode` / `ReedMuller` (or guard one with your own lock).
 //! [`HypercubeGldpc`], [`Ag3LineCode`] and [`EgCyclic`] stay `Send + Sync` either way.
 //! The `cubecode` command-line tool needs `std`.
+//!
+//! Decode speeds have only been measured on desktop CPUs. The RM ensemble works in `f64`,
+//! which microcontrollers with a single-precision FPU (Cortex-M4F/M33) run in software;
+//! `HypercubeGldpc` and `Ag3LineCode` use `f32`, and `EgCyclic` uses integer bit operations.
 
 #![no_std]
 #![forbid(unsafe_code)]
