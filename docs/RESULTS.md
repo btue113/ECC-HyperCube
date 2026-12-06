@@ -180,18 +180,35 @@ These are single runs on a desktop (about ±15% on time) and software on both si
 
 ### Wrong noise estimate
 
-[![Word error rate when the receiver's noise variance estimate is off by −6, −3, 0, +3 and +6 dB, for GLDPC (1024, 513) and the RM ensemble (128, 64)](wer/mismatch.svg)](https://btue113.github.io/ECC-HyperCube/wer/mismatch.html)
+[![Word error rate when the receiver's noise variance estimate is off by −6, −3, 0, +3 and +6 dB, for GLDPC (1024, 513) with and without blind LLR scaling, and the RM ensemble (128, 64)](wer/mismatch.svg)](https://btue113.github.io/ECC-HyperCube/wer/mismatch.html)
 
-*A receiver forms LLRs as `2y/σ̂²`. With `σ̂²` off by `Δ` dB, every LLR is scaled by `10^(−Δ/10)`: positive `Δ` makes the decoder under-confident, negative `Δ` over-confident. Data: [`mismatch.csv`](wer/mismatch.csv), from `examples/mismatch.rs`.*
+*A receiver forms LLRs as `2y/σ̂²`. With `σ̂²` off by `Δ` dB, every LLR is scaled by `10^(−Δ/10)`: positive `Δ` makes the decoder under-confident, negative `Δ` over-confident. Middle panel: the same GLDPC with the LLRs rescaled by `LlrScaleEstimator` before decoding. Data: [`mismatch.csv`](wer/mismatch.csv), from `examples/mismatch.rs`.*
 
 | Shift of the WER `10⁻⁴` point | Δ = −6 dB | −3 dB | +3 dB | +6 dB |
 | :--- | :---: | :---: | :---: | :---: |
 | `HypercubeGldpc` (1024, 513) | about +1.4 dB | +0.13 dB | +0.43 dB | **+2.3 dB** |
+| `HypercubeGldpc` (1024, 513) + `LlrScaleEstimator` | none | none | none | none |
 | RM ensemble `8×4` (128, 64) | none | none | none | none |
 
 - **The RM ensemble needs no noise estimate.** Its min-sum list decoding is unchanged by scaling the LLRs (its rows above differ only by noise).
-- **`HypercubeGldpc` needs one, to within about ±3 dB.** Its exact tanh-domain component decoder uses the LLR magnitudes. Under-confident by 6 dB, it behaves like a channel 6 dB worse and stays at WER 1 up to 4 dB true Eb/N0. Over-confident by 6 dB, the curve flattens: still `1.4×10⁻⁴` at 3.75 dB.
-- **Mismatch does not make GLDPC wrong silently:** 0 undetected errors at every Δ, so the failures still show up as `converged = false`. A receiver that estimates the LLR scale per block (for example from the mean |y|) avoids the problem. Errors within ±1 dB are within the noise of these measurements.
+- **`HypercubeGldpc` needs one, to within about ±3 dB, unless the LLRs are rescaled blindly first (below).** Its exact tanh-domain component decoder uses the LLR magnitudes. Under-confident by 6 dB, it behaves like a channel 6 dB worse and stays at WER 1 up to 4 dB true Eb/N0. Over-confident by 6 dB, the curve flattens: still `1.4×10⁻⁴` at 3.75 dB.
+- **Mismatch does not make GLDPC wrong silently:** 0 undetected errors at every Δ, so the failures still show up as `converged = false`.
+
+**Blind scaling removes the dependence.** `LlrScaleEstimator` estimates the signal amplitude `A` and noise variance `N` of each block in the LLR domain from its second and fourth moments (the M2M4 estimator; Pauluzzi & Beaulieu, 2000: `3·M2² − M4 = 2A⁴`) and multiplies the LLRs by `2A/N`, which makes them `2y/σ²` whatever scale they arrived on. Since the result does not depend on the input scale, Δ no longer matters (middle panel, every Δ within noise). What remains is the estimate's own error, which shrinks with the number of samples. From one block it is about ±0.4 dB (one standard deviation) at `(1024, 513)`, but ±0.8 dB at `(256, 97)`, where a rate-3/8 code runs near −1 dB per symbol. Averaging the moments over recent blocks, as a receiver tracking a slowly varying noise level would, removes that loss. Shift of the WER `10⁻⁴` point against exact `σ²`, on the same noise ([`blind_scale.csv`](wer/blind_scale.csv)):
+
+| Code | Each block on its own (`per_block()`) | Tracked, about 10 blocks (`new()`) |
+| :--- | :---: | :---: |
+| `(256, 97)` | about +0.3 dB | −0.02 dB |
+| `(512, 193)` | +0.19 dB | +0.01 dB |
+| `(1024, 385)` | +0.05 dB | −0.01 dB |
+| `(512, 257)` | +0.01 dB | 0.00 dB |
+| `(1024, 513)` | +0.01 dB | 0.00 dB |
+| `(2048, 1025)` | 0.00 dB | 0.00 dB |
+
+- Values within ±0.02 dB are noise; the `(256, 97)` per-block point is extrapolated (WER `1.5×10⁻⁴` at 3.75 dB, against `10⁻⁴` at 3.50 dB for exact `σ²`).
+- **Use `new()` (tracked)** when consecutive blocks see a similar channel, and **`per_block()`** when the noise level changes from block to block; per-block costs nothing measurable at rate ½. The simulated channel here is stationary, so the tracked figures do not include tracking lag on a fading channel.
+- Refining the per-block estimate with expectation-maximization steps on the two-Gaussian model narrowed its error by about 20% but recovered only about a third of the rate-3/8 loss, at 9 extra passes over the block, so it is not included.
+- The estimator is one pass over the block (a few floating-point operations per LLR), allocates nothing and works without `std`.
 
 ### Fixed-point input
 
@@ -245,7 +262,7 @@ if decision.certified {
 ```
 
 ```rust
-use ecc_hypercube::{GldpcRate, HypercubeGldpc};
+use ecc_hypercube::{GldpcRate, HypercubeGldpc, LlrScaleEstimator};
 
 // Hypercube GLDPC (1024, 513): two layers of extended-Hamming cube checks
 let code = HypercubeGldpc::new(1024, GldpcRate::Rate1_2)?;
@@ -253,7 +270,10 @@ let msg = vec![true; code.message_len()];
 let codeword = code.encode(&msg)?;
 
 // f32 LLRs, positive favors '1'; decode with up to 50 iterations
-let llrs: Vec<f32> = codeword.iter().map(|&b| if b { 2.0 } else { -2.0 }).collect();
+let mut llrs: Vec<f32> = codeword.iter().map(|&b| if b { 2.0 } else { -2.0 }).collect();
+// optional: if the noise level is unknown, rescale blindly (keep `est` across blocks)
+let mut est = LlrScaleEstimator::new();
+est.rescale(&mut llrs);
 let decision = code.decode_soft(&llrs, 50)?;
 if decision.converged {
     // every parity check holds, so decision.message is a valid codeword's message;
@@ -427,6 +447,9 @@ $E/gldpc_floor 1024 2.75,3.0,3.25 300000000 50                           # and 5
 
 # Noise mismatch: <decoder> <dbs> <deltas>
 $E/mismatch gldpc 1024 1.75,2,2.25,2.5,2.75 -6,-3,0,3,6           # plus higher Eb/N0 for ±6 and +3 dB, up to 4.75
+$E/mismatch gldpc-track 1024 1.75,2,2.25,2.5,2.75 -6,-3,0,3,6     # the same with blind scaling
+# Blind scaling at Δ = 0 on every GLDPC code (blind_scale.csv): gldpc, gldpc-block, gldpc-track
+$E/mismatch gldpc-block 256@3/8 3.25,3.5,3.75 0 2000000 100       # and 512@3/8, 512, 1024@3/8, 1024, 2048
 $E/mismatch rm 3 7 8 4 2.5,3,3.5,4 -6,-3,0,3,6
 
 # Input quantization: <decoder> <dbs> <bits> <clips>  (bits 0 = float)

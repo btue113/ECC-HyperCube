@@ -626,6 +626,10 @@ impl HypercubeGldpc {
     ///
     /// Convention (matches [`crate::CubeCode::decode_soft`]):
     /// `llrs[i] > 0.0` favors bit `1` (`true`), `llrs[i] < 0.0` favors bit `0` (`false`).
+    ///
+    /// The decoder uses the LLR magnitudes, so they should be true LLRs (`2y/σ²` for BPSK/AWGN):
+    /// a noise estimate off by more than about 3 dB costs error rate. If `σ²` is unknown or
+    /// unreliable, rescale the LLRs first with [`crate::LlrScaleEstimator`].
     pub fn decode_soft(&self, llrs: &[f32], max_iters: usize) -> Result<GldpcDecision, Error> {
         let mut scratch = self.scratch();
         self.decode_soft_with_scratch(llrs, max_iters, &mut scratch)

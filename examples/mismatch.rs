@@ -1,7 +1,7 @@
 //! Sensitivity to a wrong noise estimate: word error rate when the receiver's σ̂² is off by Δ dB.
 //!
 //! ```sh
-//! cargo run --release --example mismatch -- gldpc <n> <dbs> <deltas> [max_words] [max_errs]
+//! cargo run --release --example mismatch -- gldpc[-block|-track] <n>[@3/8] <dbs> <deltas> [max_words] [max_errs]
 //! cargo run --release --example mismatch -- rm <r> <m> <copies> <list> <dbs> <deltas> [max_words] [max_errs]
 //! ```
 //!
@@ -9,13 +9,15 @@
 //! `10^(−Δ/10)`: Δ = +3 dB halves them (the receiver thinks the channel is noisier than it is),
 //! Δ = −3 dB doubles them (over-confident). Decoders whose arithmetic is unchanged by scaling (min-sum
 //! list decoding, the RM ensemble) do not care; the exact tanh-domain update of `HypercubeGldpc`
-//! does. `dbs` and `deltas` are comma-separated; Eb/N0 is the
-//! true channel, on the payload rate k/n, BPSK/AWGN. Each point runs on every core (at most 8)
+//! does. `gldpc-block` and `gldpc-track` first rescale the LLRs blindly with `LlrScaleEstimator`
+//! (each block on its own, or tracked over recent blocks). `<n>@3/8` selects the rate-3/8 code.
+//! `dbs` and `deltas` are comma-separated; Eb/N0 is the true channel, on the payload rate k/n,
+//! BPSK/AWGN. Each point runs on every core (at most 8)
 //! until `max_errs` word errors (default 100) or `max_words` words (default 1,000,000).
 //!
 //! Output, one CSV row per point: `decoder,n,k,delta_db,ebn0,words,errors,undetected,wer`.
 //! `undetected` counts wrong words the decoder reported as valid (for the RM ensemble, every error).
-use ecc_hypercube::{GldpcRate, HypercubeGldpc, ReedMuller, RmScratch};
+use ecc_hypercube::{GldpcRate, HypercubeGldpc, LlrScaleEstimator, ReedMuller, RmScratch};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
@@ -59,12 +61,31 @@ trait Decoder: Sync {
     fn decode(&self, llrs: &[f64], msg: &[bool], cw: &[bool]) -> (bool, bool);
 }
 
-struct Gldpc(HypercubeGldpc);
+/// How the GLDPC mode treats the LLR scale it is given.
+#[derive(Clone, Copy)]
+enum Blind {
+    /// Decode the LLRs as given.
+    Off,
+    /// Rescale each block on its own (`LlrScaleEstimator::per_block`).
+    PerBlock,
+    /// Rescale from moments tracked over recent blocks (`LlrScaleEstimator::new`), one estimator
+    /// per thread, as one receiver would keep.
+    Track,
+}
+
+thread_local!(static TRACK: RefCell<LlrScaleEstimator> = RefCell::new(LlrScaleEstimator::new()));
+
+struct Gldpc(HypercubeGldpc, Blind);
 struct Rm(ReedMuller, usize, usize);
 
 impl Decoder for Gldpc {
     fn label(&self) -> String {
-        format!("GLDPC ({}, {})", self.n(), self.k())
+        let tag = match self.1 {
+            Blind::Off => "",
+            Blind::PerBlock => " + per-block scale",
+            Blind::Track => " + tracked scale",
+        };
+        format!("GLDPC ({}, {}){tag}", self.n(), self.k())
     }
     fn n(&self) -> usize {
         self.0.codeword_len()
@@ -76,7 +97,12 @@ impl Decoder for Gldpc {
         self.0.encode(msg).unwrap()
     }
     fn decode(&self, llrs: &[f64], _msg: &[bool], cw: &[bool]) -> (bool, bool) {
-        let y: Vec<f32> = llrs.iter().map(|&v| v as f32).collect();
+        let mut y: Vec<f32> = llrs.iter().map(|&v| v as f32).collect();
+        match self.1 {
+            Blind::Off => 0.0,
+            Blind::PerBlock => LlrScaleEstimator::per_block().rescale(&mut y),
+            Blind::Track => TRACK.with_borrow_mut(|e| e.rescale(&mut y)),
+        };
         let d = self.0.decode_soft(&y, 50).unwrap();
         (d.codeword != cw, d.converged)
     }
@@ -119,12 +145,22 @@ fn main() {
     let usage = "see examples/mismatch.rs";
     let num = |i: usize| -> usize { a.get(i).expect(usage).parse().expect(usage) };
     let (dec, rest): (Box<dyn Decoder>, usize) = match a.first().map(String::as_str) {
-        Some("gldpc") => (
-            Box::new(Gldpc(
-                HypercubeGldpc::new(num(1), GldpcRate::Rate1_2).unwrap(),
-            )),
-            2,
-        ),
+        Some(mode @ ("gldpc" | "gldpc-block" | "gldpc-track")) => {
+            let blind = match mode {
+                "gldpc" => Blind::Off,
+                "gldpc-block" => Blind::PerBlock,
+                _ => Blind::Track,
+            };
+            // <n> for rate 1/2, or <n>@3/8
+            let spec = a.get(1).expect(usage);
+            let (n, rate) = match spec.split_once('@') {
+                Some((n, "3/8")) => (n.parse().expect(usage), GldpcRate::Rate3_8),
+                Some(_) => panic!("{usage}"),
+                None => (spec.parse().expect(usage), GldpcRate::Rate1_2),
+            };
+            let code = HypercubeGldpc::new(n, rate).unwrap();
+            (Box::new(Gldpc(code, blind)), 2)
+        }
         Some("rm") => (
             Box::new(Rm(
                 ReedMuller::new(num(1) as u32, num(2) as u32).unwrap(),
