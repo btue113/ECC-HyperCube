@@ -20,12 +20,12 @@
 //! and shared list-decoder scratch in `core::cell` types inside the struct, so they are not
 //! `Sync`, whichever method you call: to decode from several threads or interrupt handlers,
 //! give each context its own `CubeCode` / `ReedMuller` (or guard one with your own lock).
-//! [`HypercubeGldpc`], [`Ag3LineCode`] and [`EgCyclic`] stay `Send + Sync` either way.
+//! [`HypercubeGldpc`] and [`EgCyclic`] stay `Send + Sync` either way.
 //! The `cubecode` command-line tool needs `std`.
 //!
 //! Decode speeds have only been measured on desktop CPUs. The RM ensemble works in `f64`,
 //! which microcontrollers with a single-precision FPU (Cortex-M4F/M33) run in software;
-//! `HypercubeGldpc` and `Ag3LineCode` use `f32`, and `EgCyclic` uses integer bit operations.
+//! `HypercubeGldpc` uses `f32`, and `EgCyclic` uses integer bit operations.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -38,7 +38,6 @@ mod sync;
 
 pub mod cube_code;
 pub mod eg_cyclic;
-pub mod eg_lines;
 pub mod gldpc;
 pub mod hypercube;
 mod list_decoder;
@@ -46,7 +45,6 @@ pub mod reed_muller;
 
 pub use cube_code::{CubeCode, RmScratch, SoftDecision};
 pub use eg_cyclic::{EgCyclic, EgDecision, EgPackedDecision};
-pub use eg_lines::{Ag3LineCode, Ag3Scratch, LineSoftDecision};
 pub use gldpc::{GldpcDecision, GldpcRate, GldpcScratch, HypercubeGldpc};
 pub use hypercube::HyperCube;
 pub use reed_muller::ReedMuller;
@@ -109,7 +107,6 @@ mod thread_safety {
     #[test]
     fn codes_are_send_and_sync() {
         send_sync::<HypercubeGldpc>();
-        send_sync::<Ag3LineCode>();
         send_sync::<EgCyclic>();
         send::<RmScratch>(); // one per thread: it moves between threads but is not shared
         #[cfg(feature = "std")]

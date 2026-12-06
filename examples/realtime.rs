@@ -14,7 +14,7 @@
 //! (default 1.0). Each configuration runs `REALTIME_REPEATS` times (default 3) over the same
 //! blocks, keeping the smallest value of each timing statistic. The operating points sit near WER `10⁻⁴` for each code. Maximum times include
 //! operating-system preemption, so they grow with the number of samples; p99.9 is the stable tail.
-use ecc_hypercube::{Ag3LineCode, GldpcRate, HypercubeGldpc, ReedMuller, RmScratch};
+use ecc_hypercube::{GldpcRate, HypercubeGldpc, ReedMuller, RmScratch};
 use std::time::Instant;
 
 struct Rng(u64);
@@ -208,31 +208,6 @@ fn gldpc_trial(n: usize, db: f64) -> (usize, usize, Trial<'static>) {
     (n, k, trial)
 }
 
-/// Ag3LineCode (512, 223), 50 iterations.
-fn ag3_trial(db: f64) -> (usize, usize, Trial<'static>) {
-    let code = Ag3LineCode::frob9_512();
-    let (n, k) = (code.codeword_len(), code.message_len());
-    let s = sigma(db, n, k);
-    let mut scratch = code.scratch();
-    let trial: Trial = Box::new(move |rng, noise_only| {
-        let msg: Vec<bool> = (0..k).map(|_| rng.next() & 1 == 1).collect();
-        let cw = if noise_only {
-            vec![false; n]
-        } else {
-            code.encode(&msg).unwrap()
-        };
-        let y: Vec<f32> = channel(&cw, s, noise_only, rng)
-            .iter()
-            .map(|&v| v as f32)
-            .collect();
-        let t = Instant::now();
-        let d = code.decode_soft_with_scratch(&y, 50, &mut scratch).unwrap();
-        let us = t.elapsed().as_secs_f64() * 1e6;
-        (d.message != msg, d.converged, us)
-    });
-    (n, k, trial)
-}
-
 fn main() {
     let scale: f64 = std::env::var("REALTIME_SCALE")
         .ok()
@@ -247,7 +222,6 @@ fn main() {
     // One point, no header and no pure-noise blocks, for scripts/latency_tails.py:
     //     realtime point rm <r> <m> <copies> <list> <ebn0> <words>
     //     realtime point gldpc <n> <ebn0> <words>
-    //     realtime point ag3 <ebn0> <words>
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("point") {
         let num =
@@ -266,10 +240,6 @@ fn main() {
             "gldpc" => {
                 let (n, k, t) = gldpc_trial(num(2) as usize, num(3));
                 (n, k, num(3), num(4), t, seed("gldpc", n as u64))
-            }
-            "ag3" => {
-                let (n, k, t) = ag3_trial(num(2));
-                (n, k, num(2), num(3), t, seed("ag3", 0))
             }
             other => panic!("unknown decoder {other}; see examples/realtime.rs"),
         };
@@ -323,19 +293,4 @@ fn main() {
             seed("gldpc", n as u64),
         );
     }
-
-    // Ag3LineCode (512, 223), 50 iterations.
-    let db = 2.45;
-    let (n, k, trial) = ag3_trial(db);
-    run(
-        "Ag3 (512, 223)",
-        n,
-        k,
-        db,
-        w(100_000.0),
-        w(5_000.0),
-        repeats,
-        trial,
-        seed("ag3", 0),
-    );
 }

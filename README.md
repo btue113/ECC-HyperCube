@@ -88,7 +88,7 @@ if !decision.converged { /* the decoder detected its own failure */ }
 
 Real-time receivers are sized for the slowest block, and a silent wrong answer costs more than a reported failure. Each decoder runs near its own WER `10⁻⁴`, one block at a time; the worst case is p99.9 on pure noise.
 
-[![Decode time per block, mean, p99 and p99.9, near WER 10⁻⁴ and on pure noise, for the RM ensemble, Hypercube GLDPC, Ag3 and 5G polar SCL8 and ASCL128 with CRC-11](docs/wer/realtime.svg)](https://btue113.github.io/ECC-HyperCube/wer/realtime.html)
+[![Decode time per block, mean, p99 and p99.9, near WER 10⁻⁴ and on pure noise, for the RM ensemble, Hypercube GLDPC and 5G polar SCL8 and ASCL128 with CRC-11](docs/wer/realtime.svg)](https://btue113.github.io/ECC-HyperCube/wer/realtime.html)
 
 | Decoder | `n` | Mean | p99.9 | Worst case | Wrong answers passed as valid | Noise accepted |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -97,9 +97,9 @@ Real-time receivers are sized for the slowest block, and a silent wrong answer c
 | Polar `SCL8` + CRC-11 | 128 / 256 / 512 / 1024 / 2048 | 9.5 / 18 / 31 / 54 / 104 µs | 13 / 27 / 40 / 69 / 128 µs | 17 / 32 / 52 / 93 / 166 µs | 1 of 55 | 0.3% |
 | Polar `ASCL128` + CRC-11 | 128 / 256 / 512 / 1024 / 2048 | 1.4 / 2.2 / 3.7 / 6.9 / 13 µs | 25 / 39 / 65 / 61 / 108 µs | 0.54 / 1.0 / 1.8 / 3.3 / 6.7 ms | 17 of 47 | 6.5% |
 
-`SCL8` has the shortest worst case, `ASCL128` the fastest average but the longest worst case and the weakest detection, and GLDPC is the only decoder here with no wrong answer accepted. `Ag3LineCode`, the work each decoder does per block, and how the iteration cap, an outer CRC and the ML certificate change these numbers: [real-time results](docs/RESULTS.md#real-time-behaviour).
+`SCL8` has the shortest worst case, `ASCL128` the fastest average but the longest worst case and the weakest detection, and GLDPC is the only decoder here with no wrong answer accepted. The work each decoder does per block, and how the iteration cap, an outer CRC and the ML certificate change these numbers: [real-time results](docs/RESULTS.md#real-time-behaviour).
 
-Also measured: speed against distance from the finite-length limit, an ML lower bound for RM, GLDPC's error floor (all 324 failures in 1.2×10⁹ words detected), a wrong noise estimate (GLDPC needs one within about ±3 dB; RM and Ag3 barely care), 4–8-bit input and memory per decoder: [robustness, limits and footprint](docs/RESULTS.md#robustness-limits-and-footprint).
+Also measured: speed against distance from the finite-length limit, an ML lower bound for RM, GLDPC's error floor (all 324 failures in 1.2×10⁹ words detected), a wrong noise estimate (GLDPC needs one within about ±3 dB; the RM ensemble doesn't care), 4–8-bit input and memory per decoder: [robustness, limits and footprint](docs/RESULTS.md#robustness-limits-and-footprint).
 
 ## Background
 

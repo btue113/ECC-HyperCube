@@ -2,21 +2,20 @@
 //!
 //! ```sh
 //! cargo run --release --example mismatch -- gldpc <n> <dbs> <deltas> [max_words] [max_errs]
-//! cargo run --release --example mismatch -- ag3 <dbs> <deltas> [max_words] [max_errs]
 //! cargo run --release --example mismatch -- rm <r> <m> <copies> <list> <dbs> <deltas> [max_words] [max_errs]
 //! ```
 //!
 //! A receiver forms LLRs as `2y / σ̂²`. With `σ̂² = σ² · 10^(Δ/10)` every LLR is multiplied by
 //! `10^(−Δ/10)`: Δ = +3 dB halves them (the receiver thinks the channel is noisier than it is),
 //! Δ = −3 dB doubles them (over-confident). Decoders whose arithmetic is unchanged by scaling (min-sum
-//! list decoding, the RM ensemble) do not care; the exact tanh-domain update of `HypercubeGldpc` and
-//! the offset min-sum of `Ag3LineCode` do. `dbs` and `deltas` are comma-separated; Eb/N0 is the
+//! list decoding, the RM ensemble) do not care; the exact tanh-domain update of `HypercubeGldpc`
+//! does. `dbs` and `deltas` are comma-separated; Eb/N0 is the
 //! true channel, on the payload rate k/n, BPSK/AWGN. Each point runs on every core (at most 8)
 //! until `max_errs` word errors (default 100) or `max_words` words (default 1,000,000).
 //!
 //! Output, one CSV row per point: `decoder,n,k,delta_db,ebn0,words,errors,undetected,wer`.
 //! `undetected` counts wrong words the decoder reported as valid (for the RM ensemble, every error).
-use ecc_hypercube::{Ag3LineCode, GldpcRate, HypercubeGldpc, ReedMuller, RmScratch};
+use ecc_hypercube::{GldpcRate, HypercubeGldpc, ReedMuller, RmScratch};
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
@@ -61,7 +60,6 @@ trait Decoder: Sync {
 }
 
 struct Gldpc(HypercubeGldpc);
-struct Ag3(Ag3LineCode);
 struct Rm(ReedMuller, usize, usize);
 
 impl Decoder for Gldpc {
@@ -81,26 +79,6 @@ impl Decoder for Gldpc {
         let y: Vec<f32> = llrs.iter().map(|&v| v as f32).collect();
         let d = self.0.decode_soft(&y, 50).unwrap();
         (d.codeword != cw, d.converged)
-    }
-}
-
-impl Decoder for Ag3 {
-    fn label(&self) -> String {
-        format!("Ag3 ({}, {})", self.n(), self.k())
-    }
-    fn n(&self) -> usize {
-        self.0.codeword_len()
-    }
-    fn k(&self) -> usize {
-        self.0.message_len()
-    }
-    fn encode(&self, msg: &[bool]) -> Vec<bool> {
-        self.0.encode(msg).unwrap()
-    }
-    fn decode(&self, llrs: &[f64], msg: &[bool], _cw: &[bool]) -> (bool, bool) {
-        let y: Vec<f32> = llrs.iter().map(|&v| v as f32).collect();
-        let d = self.0.decode_soft(&y, 50).unwrap();
-        (d.message != msg, d.converged)
     }
 }
 
@@ -147,7 +125,6 @@ fn main() {
             )),
             2,
         ),
-        Some("ag3") => (Box::new(Ag3(Ag3LineCode::frob9_512())), 1),
         Some("rm") => (
             Box::new(Rm(
                 ReedMuller::new(num(1) as u32, num(2) as u32).unwrap(),

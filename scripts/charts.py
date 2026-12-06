@@ -37,7 +37,6 @@ Q = NormalDist()
 
 # Decoder families: colour, dash, marker. One legend entry per family across all panels.
 FAMILIES = {
-    "Ag3 (512, 223) line bundles": ("#c23b6e", "solid", "cross"),
     "RM ensemble 32×8": ("#2a78d6", "solid", "circle"),
     "RM ensemble, fast (8×4; 16×4 at n = 512)": ("#158f64", "solid", "square"),
     "Hypercube GLDPC": ("#6250d6", "solid", "diamond"),
@@ -48,7 +47,6 @@ FAMILIES = {
     "BCH, next rate above EgCyclic": ("#d0628e", "dash", "triangle-down"),
 }
 SOFT_FAMILY = {
-    "Ag3 (512, 223)": "Ag3 (512, 223) line bundles",
     "RM ensemble 32×8": "RM ensemble 32×8",
     "RM ensemble 8×4": "RM ensemble, fast (8×4; 16×4 at n = 512)",
     "RM ensemble 16×4": "RM ensemble, fast (8×4; 16×4 at n = 512)",
@@ -141,8 +139,7 @@ def soft_wer(panels=SOFT_PANELS, cols=3, height=1000, keep=None, title=None, sub
                       title or "Soft decision: ecc-hypercube vs. 5G polar codes, BPSK/AWGN",
                       subtitle or "Word error rate vs. Eb/N0 on the payload rate k/n, 8 threads, ~100 word errors per point. "
                       "Polar: AFF3CT (5G construction; Gaussian approximation at n = 2048), same payload k plus CRC-11."
-                      "<br>Dashed grey: the finite-length limit for each panel's (n, k); Ag3 has k = 223, so its limit "
-                      "sits left of the rate-½ one. Dotted: WER 10⁻⁴.")
+                      "<br>Dashed grey: the finite-length limit for each panel's (n, k). Dotted: WER 10⁻⁴.")
     seen = set()
     nrows = math.ceil(len(panels) / cols)
     for i, panel in enumerate(panels):
@@ -163,8 +160,7 @@ def soft_wer(panels=SOFT_PANELS, cols=3, height=1000, keep=None, title=None, sub
             if any(abs(k - kd) <= 2 for kd in drawn):  # e.g. GLDPC (512, 257) next to (512, 256): same curve
                 continue
             drawn.append(k)
-            add_limit(fig, r, c, f"({n}, {k})", xs, [awgn_limit(n, k, x) for x in xs], seen,
-                      dash="longdash" if k != 223 else "dashdot")
+            add_limit(fig, r, c, f"({n}, {k})", xs, [awgn_limit(n, k, x) for x in xs], seen, dash="longdash")
         ref_line(fig, r, c)
         lo = min(float(d["ebn0"]) for d in data if d["panel"] == panel)
         hi = max(float(d["ebn0"]) for d in data if d["panel"] == panel)
@@ -341,11 +337,11 @@ def realtime():
     """Tail latency and worst case, one block at a time on one thread: examples/realtime.rs for
     ecc-hypercube, scripts/aff3ct_realtime for AFF3CT's polar decoders."""
     data = rows("realtime.csv")
-    order = ["RM", "GLDPC", "Ag3", "Polar SCL8", "Polar ASCL128"]
+    order = ["RM", "GLDPC", "Polar SCL8", "Polar ASCL128"]
     family = {"RM": "RM ensemble, fast (8×4; 16×4 at n = 512)", "GLDPC": "Hypercube GLDPC",
-              "Ag3": "Ag3 (512, 223) line bundles", "Polar SCL8": "Polar SCL8 + CRC-11 (AFF3CT)",
+              "Polar SCL8": "Polar SCL8 + CRC-11 (AFF3CT)",
               "Polar ASCL128": "Polar ASCL128 + CRC-11 (AFF3CT)"}
-    short = {"RM": None, "GLDPC": "GLDPC", "Ag3": "Ag3", "Polar SCL8": "SCL8", "Polar ASCL128": "ASCL128"}
+    short = {"RM": None, "GLDPC": "GLDPC", "Polar SCL8": "SCL8", "Polar ASCL128": "ASCL128"}
 
     def kind(d):
         return next(o for o in reversed(order) if d["decoder"].startswith(o))
@@ -362,8 +358,8 @@ def realtime():
         title=dict(text="<b>Decode time per block: mean, p99 and p99.9, one thread (software, not hardware)</b><br>"
                         f"<span style='font-size:13px;color:{MUTED}'>One Apple M3 Pro core, one block at a time, "
                         "smallest of 6 repeats over the same blocks. Polar: AFF3CT v3.0.2 fast decoders, 5G "
-                        "construction (GA at n = 2048), timed per decode_siho call.<br>Pure noise makes GLDPC and "
-                        "Ag3 run all 50 iterations, the RM ensemble every copy, and ASCL128 its full L = 128 list.<br>"
+                        "construction (GA at n = 2048), timed per decode_siho call.<br>Pure noise makes GLDPC "
+                        "run all 50 iterations, the RM ensemble every copy, and ASCL128 its full L = 128 list.<br>"
                         "Maximum times (in realtime.csv) are left out: they mostly measure operating-system "
                         "preemption.<br><b>Software times: hardware polar list decoders (L = 8) are about 100× faster, "
                         "and no hardware version of these ecc-hypercube decoders exists yet.</b></span>",
@@ -448,8 +444,8 @@ def pareto():
                 x=[float(d[key]) for d in ds], y=[float(d["gap_db"]) for d in ds], mode="lines+markers+text",
                 name=fam, legendgroup=fam, showlegend=fam not in seen,
                 text=[d["n"] for d in ds], textfont=dict(size=11, color=color),
-                # below the marker for the two families that otherwise land on the RM labels
-                textposition="bottom center" if fam.startswith(("Polar ASCL", "Ag3")) else "top center",
+                # below the marker: ASCL128's labels otherwise land on the RM ones
+                textposition="bottom center" if fam.startswith("Polar ASCL") else "top center",
                 line=dict(color=color, width=1.6, dash=dash), opacity=0.95,
                 marker=dict(color=color, size=11, symbol=symbol,
                             line=dict(color="white" if symbol != "cross" else color, width=1.2)),
@@ -497,7 +493,7 @@ def mismatch():
     fig = simple_figure(codes, "Sensitivity to a wrong noise estimate",
                         "Word error rate when the receiver's σ̂² is off by Δ dB, which scales every LLR by 10^(−Δ/10): "
                         "+3 dB halves them, −3 dB doubles them.<br>BPSK/AWGN, Eb/N0 of the true channel. The RM "
-                        "ensemble ignores LLR scale; GLDPC's exact tanh-domain update and Ag3's offset min-sum do not.")
+                        "ensemble ignores LLR scale; GLDPC's exact tanh-domain update does not.")
     deltas = sorted({float(d["delta_db"]) for d in data})
     palette = {-6.0: "#b2182b", -3.0: "#ef8a62", 0.0: INK, 3.0: "#67a9cf", 6.0: "#2166ac"}
     for c, code in enumerate(codes, start=1):

@@ -38,7 +38,7 @@ Required for every change. It covers the 2013 C++ reference output (bit-exact), 
 
 | What | Measure | Data |
 | :--- | :--- | :--- |
-| Soft decoding (RM, GLDPC, Ag3) vs. polar | `scripts/wer_curves.py measure` / `measure-latency` (runs `examples/wer.rs` and AFF3CT) | `docs/wer/wer.csv`, `latency.csv` |
+| Soft decoding (RM, GLDPC) vs. polar | `scripts/wer_curves.py measure` / `measure-latency` (runs `examples/wer.rs` and AFF3CT) | `docs/wer/wer.csv`, `latency.csv` |
 | `EgCyclic` vs. BCH, hard decision | `scripts/eg_curves.py measure` / `measure-latency` / `linux-bch-latency` | `docs/wer/eg_wer.csv`, `eg_latency.csv` |
 | `EgCyclic` on AFF3CT's own decoders | `scripts/aff3ct_eg.sh /path/to/aff3ct` (matrices from `scripts/eg_alist.py`) | `docs/wer/aff3ct_eg.csv` |
 | `EgCyclic` at very low WER | `examples/eg_weight.rs`, then `scripts/eg_lowwer.py` | `docs/wer/eg_weight.csv` |

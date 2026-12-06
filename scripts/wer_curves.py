@@ -15,8 +15,7 @@ Every point is BPSK/AWGN with Eb/N0 on the payload rate k/n, run to 100 word err
 word cap, 8 threads. ecc-hypercube points come from `examples/wer.rs`; polar points from
 AFF3CT v3.0.2 with the 5G construction and the same payload k plus an 11-bit CRC, as in the
 README tables (n = 2048 uses the Gaussian-approximation construction, since the 5G
-tables stop at 1024). A series stops once a point falls below WER 1e-4. Ag3 (512, 223) sits in the
-n = 512 panel with its own k and a finer Eb/N0 grid.
+tables stop at 1024). A series stops once a point falls below WER 1e-4.
 
 Latency is timed on one thread at every (panel, series, Eb/N0) point in wer.csv, each block's
 decode on its own: mean, p99 and p99.9 over about 2 s of decoding and at least 5,000 blocks, the
@@ -56,7 +55,6 @@ PANELS = [
         ("RM ensemble 32×8", "rm", (4, 9, 32, 8)),
         ("RM ensemble 16×4", "rm", (4, 9, 16, 4)),
         ("GLDPC (512, 257)", "gldpc", (512, "1/2"), {"k": 257}),
-        ("Ag3 (512, 223)", "ag3", (), {"k": 223, "grid": [1.5, 1.75, 2.0, 2.25, 2.5, 2.75]}),
         ("Polar SCL8 + CRC-11", "polar", ("SCL", 8)),
         ("Polar ASCL128 + CRC-11", "polar", ("ASCL", 128)),
     ]),
@@ -79,8 +77,6 @@ def ours_cmd(kind, args, db, wer_bin):
     if kind == "rm":
         r, m, copies, lst = args
         return [wer_bin, "rm", str(r), str(m), str(copies), str(lst), f"{db}"]
-    if kind == "ag3":
-        return [wer_bin, "ag3", f"{db}"]
     n, rate = args
     return [wer_bin, "gldpc", str(n), rate, f"{db}"]
 
@@ -130,10 +126,8 @@ def time_ours(kind, sargs, db, realtime_bin):
     if kind == "rm":
         r, m, copies, lst = sargs
         spec = ["rm", str(r), str(m), str(copies), str(lst)]
-    elif kind == "gldpc":
-        spec = ["gldpc", str(sargs[0])]
     else:
-        spec = ["ag3"]
+        spec = ["gldpc", str(sargs[0])]
 
     def run(words, repeats):
         env = dict(os.environ, REALTIME_REPEATS=str(repeats))

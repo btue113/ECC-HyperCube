@@ -4,17 +4,14 @@
 //! cargo run --release --example wer -- rm <r> <m> <copies> <list> <dbs> [max_words] [max_errs]
 //! cargo run --release --example wer -- gldpc <n> <3/8|1/2> <dbs> [max_words] [max_errs]
 //! cargo run --release --example wer -- gldpc-noise <n> <3/8|1/2> <trials> [db]
-//! cargo run --release --example wer -- ag3 <dbs> [max_words] [max_errs]
-//! cargo run --release --example wer -- ag3-noise <trials> [db]
 //! ```
 //!
 //! `dbs` is a comma-separated list of Eb/N0 values in dB, with the rate taken as k/n. Each point
 //! sends random messages until `max_errs` word errors (default 100) or `max_words` words
 //! (default 1,000,000). Time is the decode call only, in µs per word per thread. Threads default
 //! to the core count (at most 8); set `WER_THREADS=1` to time single-thread latency.
-//! `gldpc-noise` and `ag3-noise` decode pure noise and count how often the decoder claims a valid
-//! codeword.
-use ecc_hypercube::{Ag3LineCode, GldpcRate, HypercubeGldpc, ReedMuller};
+//! `gldpc-noise` decodes pure noise and counts how often the decoder claims a valid codeword.
+use ecc_hypercube::{GldpcRate, HypercubeGldpc, ReedMuller};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
@@ -225,50 +222,6 @@ fn main() {
                 },
             );
         }
-        "ag3" => {
-            let code = Ag3LineCode::frob9_512();
-            let (n, k) = (code.codeword_len(), code.message_len());
-            for db in dbs(1) {
-                let sigma = sigma(db, n, k);
-                simulate_checked(
-                    &format!("Ag3Line flood ({n},{k}) {db:.2} dB"),
-                    num(2, 1_000_000),
-                    num(3, 100),
-                    || code.scratch(),
-                    |scratch, rng| {
-                        let msg: Vec<bool> = (0..k).map(|_| rng.next() & 1 == 1).collect();
-                        let cw = code.encode(&msg).unwrap();
-                        let y: Vec<f32> = channel(&cw, sigma, rng).iter().map(|&v| v as f32).collect();
-                        let t0 = Instant::now();
-                        let (_, converged) = code.decode_into_scratch(&y, 50, scratch).unwrap();
-                        let ns = t0.elapsed().as_nanos();
-                        ((0..n).any(|i| scratch.bit(i) != cw[i]), converged, ns)
-                    },
-                );
-            }
-        }
-        "ag3-noise" => {
-            let code = Ag3LineCode::frob9_512();
-            let (n, k) = (code.codeword_len(), code.message_len());
-            let (trials, db) = (num(1, 1_000_000), args.get(2).map_or(2.5, |s| s.parse().unwrap()));
-            let sigma = sigma(db, n, k);
-            // Here an "error" is a false alarm: pure noise decoded to a valid codeword.
-            simulate(
-                &format!("Ag3Line flood ({n},{k}) noise only, LLR scale of {db:.2} dB"),
-                trials,
-                u64::MAX,
-                || code.scratch(),
-                |scratch, rng| {
-                    let y: Vec<f32> = channel(&vec![false; n], sigma, rng)
-                        .iter()
-                        .map(|&v| (v + 2.0 / (sigma * sigma)) as f32)
-                        .collect();
-                    let t0 = Instant::now();
-                    let (_, converged) = code.decode_into_scratch(&y, 50, scratch).unwrap();
-                    (converged, t0.elapsed().as_nanos())
-                },
-            );
-        }
-        other => panic!("unknown mode {other}; use rm, gldpc, gldpc-noise, ag3 or ag3-noise"),
+        other => panic!("unknown mode {other}; use rm, gldpc or gldpc-noise"),
     }
 }

@@ -12,7 +12,7 @@
 //! `decode_allocs` = allocations in one decode with warm scratch. Struct sizes on the stack
 //! (`size_of`) are small and left out. Words are noisy (Eb/N0 near each code's WER 1e-4) so the
 //! decoders do real work; for the RM ensemble the worst case (pure noise) is measured too.
-use ecc_hypercube::{Ag3LineCode, EgCyclic, GldpcRate, HypercubeGldpc, ReedMuller, RmScratch};
+use ecc_hypercube::{EgCyclic, GldpcRate, HypercubeGldpc, ReedMuller, RmScratch};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering::Relaxed};
 
@@ -207,28 +207,6 @@ fn main() {
             measure(|| code.decode_into_scratch(&y, 50, &mut scratch).unwrap());
         row(
             &format!("HypercubeGldpc ({n}, {k}) decode_into_scratch"),
-            tables,
-            scratch_bytes,
-            lazy,
-            peak,
-            allocs,
-        );
-    }
-
-    {
-        let (code, tables, _, _) = measure(Ag3LineCode::frob9_512);
-        let (n, k) = (code.codeword_len(), code.message_len());
-        let (mut scratch, scratch_bytes, _, _) = measure(|| code.scratch());
-        let msg: Vec<bool> = (0..k).map(|_| rng.next() & 1 == 1).collect();
-        let y: Vec<f32> = llrs(&code.encode(&msg).unwrap(), 1.5, k, false, &mut rng)
-            .iter()
-            .map(|&v| v as f32)
-            .collect();
-        let (_, lazy, _, _) = measure(|| code.decode_into_scratch(&y, 50, &mut scratch).unwrap());
-        let (_, _, peak, allocs) =
-            measure(|| code.decode_into_scratch(&y, 50, &mut scratch).unwrap());
-        row(
-            &format!("Ag3LineCode ({n}, {k}) decode_into_scratch"),
             tables,
             scratch_bytes,
             lazy,
