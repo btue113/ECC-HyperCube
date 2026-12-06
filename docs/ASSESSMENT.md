@@ -10,7 +10,7 @@ A summary of every measurement in [RESULTS.md](RESULTS.md), and what it adds up 
 | :--- | :--- | :--- |
 | Hard decisions, `n` = 255–4095 | `EgCyclic` | Lower WER than equal-rate BCH, faster than `lib/bch.c` on noisy blocks, under 1 KB of tables, no allocation |
 | Short soft blocks, `n ≤ 256` | RM ensemble | Closest to the limit of anything measured; needs no noise estimate; no allocation once warm |
-| Medium soft blocks, `n` = 512–2048 | `HypercubeGldpc` | Lowest p99.9 decode time, no wrong answer ever passed as valid, no allocation |
+| Medium soft blocks, `n` = 512–2048 | `HypercubeGldpc` | Lowest p99.9 decode time, no wrong answer ever passed as valid, no allocation, no noise estimate needed with `LlrScaleEstimator` |
 
 The last row is established against polar codes only. At these lengths the incumbent for data channels is LDPC (5G NR, WiFi, DVB), which has not been measured yet.
 
@@ -67,11 +67,10 @@ The strongest systems code here, against polar.
   - The slope flattens below about `10⁻⁶`, which puts a floor near `10⁻⁷`–`10⁻⁸`.
   - Floor failures leave 11–20 wrong bits and never converge. That looks like trapping sets, but the sets have not been identified.
   - Every failure is detected, so retransmission handles them. Going much lower without retransmission would mean breaking those structures or post-processing unconverged blocks.
-- **Needs a noise estimate within about ±3 dB** ([details](RESULTS.md#wrong-noise-estimate)):
-  - At ±3 dB the WER `10⁻⁴` point moves by +0.13 to +0.43 dB.
-  - Over-confident by 6 dB it costs about +1.4 dB; under-confident by 6 dB, +2.3 dB.
-  - There are still no silent errors at any mismatch.
-  - A per-block blind scale estimate is the obvious fix; it is untested.
+- **Noise estimate: needed on its own, not with `LlrScaleEstimator`** ([details](RESULTS.md#wrong-noise-estimate)):
+  - Decoding the LLRs as given, it needs `σ²` within about ±3 dB: at ±3 dB the WER `10⁻⁴` point moves by +0.13 to +0.43 dB, and at 6 dB off by +1.4 dB (over-confident) or +2.3 dB (under-confident). There are no silent errors at any mismatch.
+  - Rescaling the LLRs first with `LlrScaleEstimator` (moments of the received block; opt-in) removes the dependence: every mismatch from −6 to +6 dB decodes as well as the exact `σ²`.
+  - Tracked over about 10 blocks (the default), it costs nothing measurable on any GLDPC code. Estimating each block on its own costs nothing at rate ½ but 0.05–0.3 dB on the short rate-3/8 codes, where one block is too few samples. The simulated channel is stationary, so tracking lag on a fading channel is not measured.
 
 ## 2. RM ensemble (n = 128, 256)
 
@@ -116,7 +115,7 @@ An affine-line LDPC code on the `8 × 8 × 8` cube over `GF(8)`, removed before 
 
 ## Next steps, in order
 
-1. **Blind noise-scale estimate for `HypercubeGldpc`:** opt-in, from moments of the block's own LLRs (e.g. Pauluzzi & Beaulieu, 2000). `examples/mismatch.rs` already measures the effect: the estimate must remove the ±6 dB losses and cost nothing at Δ = 0.
+1. **Blind noise-scale estimate for `HypercubeGldpc`: done.** `LlrScaleEstimator` (M2M4 moments; Pauluzzi & Beaulieu, 2000) removes the ±6 dB losses and costs nothing when tracked over recent blocks.
 2. **Zero-allocation RM decoding: done.** Profiling showed the allocations came from per-decode working buffers and from the random relabelling matrices (most of the 1,388 at `n = 512`); both now live in `RmScratch`, decisions are bit-identical, and `tests/zero_alloc.rs` guards it.
 3. **An LDPC baseline at `n` = 512–2048:** decides whether GLDPC's place holds.
 4. **The GLDPC floor:** record the positions of the stuck bits to see whether the same small structures recur, then try an interleaver change (which changes the code and needs every GLDPC result re-measured) or post-processing of unconverged blocks.
