@@ -21,6 +21,11 @@ For each commit, the workload groups whose API that commit lacks are stripped fr
 remaining group is dropped and the build retried. Output is the `customSmallerIsBetter` JSON of
 benchmark-action/github-action-benchmark: `value` is normalized `us/word`, and `extra` carries
 the relative %, raw runner timings, word-error count, CPU model, and rustc version.
+
+Each workload also has `<name> p99` and `<name> max` entries (per-word decode times, see
+examples/perf_ci.rs). They are scaled by the baseline's *mean* for the same workload in the same
+round, `REF_BASE_US[name] * t_rev_tail / t_base_mean`, so they share the mean chart's unit and
+runner speed still cancels; a word that costs 4x the mean shows as 4x the mean's reference value.
 """
 import argparse
 import io
@@ -44,6 +49,15 @@ GROUP_NEEDS = {
 }
 DROP_ORDER = ["gldpc", "ensemble", "scl"]  # newest API first
 ROUNDS = 5  # paired alternating commit/baseline rounds; median of per-round ratios is kept
+TAILS = (" p99", " max")  # per-word tail entries, normalized by the workload's baseline mean
+
+
+def mean_name(name):
+    """The workload a tail entry belongs to (`X p99` -> `X`); a mean entry is its own."""
+    for suffix in TAILS:
+        if name.endswith(suffix):
+            return name[: -len(suffix)]
+    return name
 
 # Median us/word of PERF_BASELINE (179e6b2) on AMD EPYC 9V45, used to scale the same-runner
 # rev/base ratio back into readable us/word without runner-CPU jumps.
@@ -178,7 +192,9 @@ def relative(rev_bin, base_bin, work, cpu, rustc):
         if r_res is None or b_res is None:
             return None
         for name, r in r_res.items():
-            b = b_res.get(name)
+            # tails are measured against the baseline's mean: older templates had no tails, and
+            # the mean is the steadier yardstick
+            b = b_res.get(mean_name(name))
             if b is None or b["value"] <= 0:
                 continue
             if name not in ratios:
@@ -193,7 +209,7 @@ def relative(rev_bin, base_bin, work, cpu, rustc):
         ratio = statistics.median(ratios[name])
         med_rev = statistics.median(raw_rev[name])
         med_base = statistics.median(raw_base[name])
-        ref = REF_BASE_US.get(name)
+        ref = REF_BASE_US.get(mean_name(name))
         if ref is None:
             print(f"  warning: {name!r} not in REF_BASE_US; using raw us/word", file=sys.stderr)
             value = round(med_rev, 3)
@@ -203,7 +219,8 @@ def relative(rev_bin, base_bin, work, cpu, rustc):
             "name": name,
             "unit": "us/word",
             "value": value,
-            "extra": f"{100 * ratio:.1f}% of baseline (raw {med_rev:.2f} vs {med_base:.2f} us/word); {errors[name]}; {cpu}; {rustc}",
+            "extra": f"{100 * ratio:.1f}% of baseline{' mean' if name != mean_name(name) else ''} "
+                     f"(raw {med_rev:.2f} vs {med_base:.2f} us/word); {errors[name]}; {cpu}; {rustc}",
         })
     return benches
 

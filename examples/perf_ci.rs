@@ -9,6 +9,12 @@
 //! noisy-neighbor spikes and one-off turbo outliers on shared CI runners. The word-error count
 //! is deterministic, so a change in it means the decoder's output changed, not just its speed.
 //!
+//! Each workload also reports the tail: every word is timed on its own over `TAIL_PASSES` more
+//! passes, and each word keeps its fastest time, which removes operating-system preemption and
+//! leaves the word's own cost. p99 and max are taken over those per-word times and reported as
+//! `<name> p99` and `<name> max`. On early-stopping decoders they show the hard words the mean
+//! hides; a decoder that does the same work on every word has a tail close to its mean.
+//!
 //! A workload that panics is reported and skipped, so the rest still run. The `perf-group`
 //! tags let `ci/perf.py` strip workloads whose API an older commit lacks.
 //!
@@ -22,6 +28,7 @@ use std::hint::black_box;
 use std::time::Instant;
 
 const PASSES: usize = 7;
+const TAIL_PASSES: usize = 3;
 
 struct Rng(u64);
 
@@ -51,13 +58,22 @@ fn channel(codeword: &[bool], db: f64, k: usize, rng: &mut Rng) -> Vec<f64> {
 struct Result {
     name: String,
     us_per_word: f64,
+    p99: f64,
+    max: f64,
     errors: usize,
     frames: usize,
     detail: String,
 }
 
-/// Times `decode(frame) -> word error?` over all frames, `PASSES` times; keeps the median.
-fn time_frames(frames: usize, mut decode: impl FnMut(usize) -> bool) -> (f64, usize) {
+/// Per-word decode times (µs): p99 and max over the frames.
+struct Tail {
+    p99: f64,
+    max: f64,
+}
+
+/// Times `decode(frame) -> word error?` over all frames, `PASSES` times, keeping the median
+/// pass; then times every frame on its own `TAIL_PASSES` times, keeping each frame's fastest.
+fn time_frames(frames: usize, mut decode: impl FnMut(usize) -> bool) -> (f64, Tail, usize) {
     let mut errors = 0;
     for i in 0..frames {
         errors += decode(i) as usize;
@@ -71,7 +87,20 @@ fn time_frames(frames: usize, mut decode: impl FnMut(usize) -> bool) -> (f64, us
         times.push(t0.elapsed().as_secs_f64() * 1e6 / frames as f64);
     }
     times.sort_by(f64::total_cmp);
-    (times[PASSES / 2], errors)
+    let mut per_word = vec![f64::INFINITY; frames];
+    for _ in 0..TAIL_PASSES {
+        for (i, best) in per_word.iter_mut().enumerate() {
+            let t0 = Instant::now();
+            black_box(decode(i));
+            *best = best.min(t0.elapsed().as_secs_f64() * 1e6);
+        }
+    }
+    per_word.sort_by(f64::total_cmp);
+    let tail = Tail {
+        p99: per_word[((frames - 1) as f64 * 0.99).round() as usize],
+        max: per_word[frames - 1],
+    };
+    (times[PASSES / 2], tail, errors)
 }
 
 fn hard(m: u32, p: u32, frames: usize) -> Result {
@@ -95,11 +124,13 @@ fn hard(m: u32, p: u32, frames: usize) -> Result {
         msgs.push(msg);
         words.push(word);
     }
-    let (us, errors) = time_frames(frames, |i| code.decode(&words[i]).unwrap() != msgs[i]);
+    let (us, tail, errors) = time_frames(frames, |i| code.decode(&words[i]).unwrap() != msgs[i]);
     let n = (1usize << m) - 1;
     Result {
         name: format!("hard decode ({n},{}) {} flips", code.data_len(), (1usize << p) - 1),
         us_per_word: us,
+        p99: tail.p99,
+        max: tail.max,
         errors,
         frames,
         detail: format!("CubeCode::new({m}, {p})"),
@@ -125,10 +156,12 @@ fn rm_frames(r: u32, m: u32, copies: usize, db: f64, frames: usize) -> (ReedMull
 fn rm_list(r: u32, m: u32, list: usize, db: f64, frames: usize) -> Result {
     let (rm, msgs, ys) = rm_frames(r, m, 1, db, frames);
     let (n, k) = (rm.block_len(), rm.message_len());
-    let (us, errors) = time_frames(frames, |i| rm.decode_soft_list(&ys[i], list).unwrap() != msgs[i]);
+    let (us, tail, errors) = time_frames(frames, |i| rm.decode_soft_list(&ys[i], list).unwrap() != msgs[i]);
     Result {
         name: format!("RM({r},{m}) ({n},{k}) SCL-{list} {db:.1} dB"),
         us_per_word: us,
+        p99: tail.p99,
+        max: tail.max,
         errors,
         frames,
         detail: String::new(),
@@ -139,11 +172,13 @@ fn rm_list(r: u32, m: u32, list: usize, db: f64, frames: usize) -> Result {
 fn rm_ensemble(r: u32, m: u32, copies: usize, list: usize, db: f64, frames: usize) -> Result {
     let (rm, msgs, ys) = rm_frames(r, m, copies, db, frames);
     let (n, k) = (rm.block_len(), rm.message_len());
-    let (us, errors) =
+    let (us, tail, errors) =
         time_frames(frames, |i| rm.decode_soft_ensemble_checked(&ys[i], list, copies).unwrap().message != msgs[i]);
     Result {
         name: format!("RM({r},{m}) ({n},{k}) ensemble {copies}x{list} {db:.1} dB"),
         us_per_word: us,
+        p99: tail.p99,
+        max: tail.max,
         errors,
         frames,
         detail: String::new(),
@@ -163,13 +198,15 @@ fn gldpc(n: usize, db: f64, frames: usize) -> Result {
         cws.push(cw);
     }
     let mut scratch = code.scratch();
-    let (us, errors) = time_frames(frames, |i| {
+    let (us, tail, errors) = time_frames(frames, |i| {
         code.decode_into_scratch(&ys[i], 50, &mut scratch).unwrap();
         (0..n).any(|b| scratch.bit(b) != cws[i][b])
     });
     Result {
         name: format!("GLDPC ({n},{k}) {db:.1} dB"),
         us_per_word: us,
+        p99: tail.p99,
+        max: tail.max,
         errors,
         frames,
         detail: "50 iterations max".into(),
@@ -200,22 +237,25 @@ fn main() {
         }
     }
 
-    let mut json = String::from("[\n");
-    for (i, r) in results.iter().enumerate() {
-        println!("{:<45} {:>9.2} µs/word  {:>5} / {} word errors", r.name, r.us_per_word, r.errors, r.frames);
+    let mut entries = Vec::new();
+    for r in &results {
+        println!(
+            "{:<45} {:>9.2} µs/word  p99 {:>9.2}  max {:>9.2}  {:>5} / {} word errors",
+            r.name, r.us_per_word, r.p99, r.max, r.errors, r.frames
+        );
         let mut extra = format!("{} / {} word errors", r.errors, r.frames);
         if !r.detail.is_empty() {
             extra = format!("{extra}; {}", r.detail);
         }
-        json.push_str(&format!(
-            "  {{\"name\": \"{}\", \"unit\": \"us/word\", \"value\": {:.3}, \"extra\": \"{}\"}}{}\n",
-            json_escape(&r.name),
-            r.us_per_word,
-            json_escape(&extra),
-            if i + 1 < results.len() { "," } else { "" }
-        ));
+        for (suffix, value) in [("", r.us_per_word), (" p99", r.p99), (" max", r.max)] {
+            entries.push(format!(
+                "  {{\"name\": \"{}{suffix}\", \"unit\": \"us/word\", \"value\": {value:.3}, \"extra\": \"{}\"}}",
+                json_escape(&r.name),
+                json_escape(&extra),
+            ));
+        }
     }
-    json.push(']');
+    let json = format!("[\n{}\n]", entries.join(",\n"));
     std::fs::write(&out, json + "\n").unwrap();
     println!("wrote {out}");
 }
