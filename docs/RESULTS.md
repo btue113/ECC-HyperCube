@@ -62,7 +62,7 @@ The visual walkthroughs live in the [blog series](https://tuebui.com/series/erro
 
 [![Single-thread decode time per word vs. Eb/N0 for the RM ensemble, Hypercube GLDPC and 5G polar SCL8 / ASCL128 at n = 128, 256, 512, 1024 and 2048](wer/latency_curves.svg)](https://btue113.github.io/ECC-HyperCube/wer/latency_curves.html)
 
-*[Interactive version](https://btue113.github.io/ECC-HyperCube/wer/latency_curves.html). Same points as the WER plot, timed on one thread with each word timed on its own: mean pure-decode µs per word (polar: AFF3CT `decode_siho` alone), the smallest of 3 runs over the same words. Data: [`docs/wer/latency.csv`](wer/latency.csv); measure with `scripts/wer_curves.py measure-latency`. Single-thread times run 20–40% below the 8-thread tables below, which share mixed P/E cores. SCL8 costs the same at every Eb/N0; the RM ensemble, GLDPC and ASCL128 all speed up as the channel improves, because they stop early on easy words. ASCL128 has the lowest average except at the lowest Eb/N0, where its full `L = 128` fallback runs often; GLDPC beats SCL8 from 1.75 dB (`n = 1024`) and 2.0 dB (`n = 512`) up.*
+*[Interactive version](https://btue113.github.io/ECC-HyperCube/wer/latency_curves.html). Same points as the WER plot, timed on one thread with each word timed on its own: mean pure-decode µs per word (polar: AFF3CT `decode_siho` alone), the smallest of 3 runs over the same words. Data: [`docs/wer/latency.csv`](wer/latency.csv); measure with `scripts/wer_curves.py measure-latency`. SCL8 costs the same at every Eb/N0; the RM ensemble, GLDPC and ASCL128 all speed up as the channel improves, because they stop early on easy words. ASCL128 has the lowest average except at the lowest Eb/N0, where its full `L = 128` fallback runs often; GLDPC beats SCL8 from 1.75 dB (`n = 1024`) and 2.0 dB (`n = 512`) up.*
 
 [![Single-thread p99.9 decode time per word vs. Eb/N0 for the RM ensemble, Hypercube GLDPC and 5G polar SCL8 / ASCL128 at n = 128, 256, 512, 1024 and 2048](wer/latency_p999.svg)](https://btue113.github.io/ECC-HyperCube/wer/latency_p999.html)
 
@@ -72,40 +72,42 @@ The visual walkthroughs live in the [blog series](https://tuebui.com/series/erro
 
 | Block length | Use | WER vs. `SCL8` | Speed vs. software `SCL8` | Error detection |
 | :--- | :--- | :--- | :--- | :--- |
-| **`n ≤ 256`** | **RM Ensemble** (`8×4` / `32×8`) | **−0.16 to −0.59 dB** (`8×4`) / **−0.49 to −0.61 dB** (`32×8`) vs. `CRC-11` | `2.3×` faster to `1.5×` slower (`8×4`) / `2.2–3.9×` slower (`32×8`) | None |
-| **`n = 512`** | **RM Ensemble** *(best WER)* | **−0.31 to −0.32 dB** vs. `CRC-11` (`−0.14` to `−0.15` vs. `ASCL128`) | `8.5–17×` slower | None |
-| **`n = 512`** | **Hypercube GLDPC** *(speed/detection)* | **−0.03 to −0.13 dB** vs. `CRC-24`; `+0.15` to `+0.27 dB` vs. `CRC-11` | **4–5× faster** | Built-in |
-| **`n ≥ 1024`** | **Hypercube GLDPC** | `+0.03` to `+0.12 dB` vs. `CRC-11` | **2.6–3.4× faster** (`10–15×` vs. `SCL32`) | Built-in |
+| **`n ≤ 256`** | **RM Ensemble** (`8×4` / `32×8`) | **−0.16 to −0.59 dB** (`8×4`) / **−0.49 to −0.61 dB** (`32×8`) vs. `CRC-11` | **2.5–4.4× faster** (`8×4`) / `3.4×` faster to `1.6×` slower (`32×8`) | None |
+| **`n = 512`** | **RM Ensemble** *(best WER)* | **−0.31 to −0.32 dB** vs. `CRC-11` (`−0.14` to `−0.15` vs. `ASCL128`) | `7.5–8×` slower (`32×8`) | None |
+| **`n = 512`** | **Hypercube GLDPC** *(speed/detection)* | **−0.03 to −0.13 dB** vs. `CRC-24`; `+0.15` to `+0.27 dB` vs. `CRC-11` | **4.8–6.3× faster** | Built-in |
+| **`n ≥ 1024`** | **Hypercube GLDPC** | `+0.03` to `+0.12 dB` vs. `CRC-11` | **2.9–4.0× faster** | Built-in |
+
+*Speeds are single-thread mean decode times against software `SCL8` + CRC-11 at the same `(n, k)` ([`h2h_timing.csv`](wer/h2h_timing.csv), [`pareto.csv`](wer/pareto.csv)). For p99.9 and the worst case, see [Cost against distance to the limit](#cost-against-distance-to-the-limit) and [Real-time behaviour](#real-time-behaviour).*
 
 ### Head-to-head at WER = 10⁻⁴
 
-*BPSK/AWGN, random codewords, `Eb/N0` on payload rate `k/n`, 8 threads on an Apple M3 Pro (mixed P/E cores). Polar baselines: [AFF3CT](https://aff3ct.github.io/) v3.0.2 (`--enc-fb-gen-method 5G`, `--sim-stats` `decode_siho` pure decode only; CRC-24 appended, not distributed). Negative dB = `ecc-hypercube` better. Each point has about 100 word errors, so dB values are good to about ±0.05. `†` = extrapolated `0.2–0.3 dB`. **Gap to bound** = distance from the normal approximation (Polyanskiy, Poor & Verdú, 2010) for BPSK/AWGN at the same `(n, k)` and WER `10⁻⁴`, the best any code of that size can roughly do ([`scripts/normal_approx.py`](../scripts/normal_approx.py)).*
+*BPSK/AWGN, random codewords, `Eb/N0` on payload rate `k/n`, error rates simulated on 8 threads on an Apple M3 Pro. **Times are single-thread:** each row's decoder at its `Eb/N0`, one word at a time on one core, mean of the smallest of 3 runs; software `SCL8` + CRC-11 timed the same way at the same `(n, k)` and `Eb/N0` (its cost does not depend on `Eb/N0`). Data: [`h2h_timing.csv`](wer/h2h_timing.csv), from [`scripts/h2h_timing.py`](../scripts/h2h_timing.py). Polar baselines: [AFF3CT](https://aff3ct.github.io/) v3.0.2 (`--enc-fb-gen-method 5G`, `--sim-stats` `decode_siho` pure decode only; CRC-24 appended, not distributed). Negative dB = `ecc-hypercube` better. Each point has about 100 word errors, so dB values are good to about ±0.05. `†` = extrapolated `0.2–0.3 dB`. **Gap to bound** = distance from the normal approximation (Polyanskiy, Poor & Verdú, 2010) for BPSK/AWGN at the same `(n, k)` and WER `10⁻⁴`, the best any code of that size can roughly do ([`scripts/normal_approx.py`](../scripts/normal_approx.py)).*
 
 #### RM Automorphism Ensemble
 
 | Code | Setting | `Eb/N0` | Gap to bound | vs. `SCL8` (`CRC-11`) | Pure decode | vs. software `SCL8` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `(128, 64)` | `8×4` | **3.50 dB** | 0.58 dB | **−0.59 dB** | 5.1 µs | `2.3×` faster (`11.5 µs`) |
-| `(256, 93)` | `32×8` | **2.49 dB** | 0.45 dB | **−0.61 dB** | 75 µs | `3.9×` slower (`19.4 µs`) |
-| `(256, 163)` | `32×8` | **3.32 dB** | 0.59 dB | **−0.49 dB** | 46 µs | `2.2×` slower (`20.7 µs`) |
-| `(512, 256)` | `32×8` | **2.48 dB** | 0.75 dB | **−0.31 dB** | 650 µs | `17×` slower (`37.2 µs`) |
-| `(1024, 386)` | `32×8` | 2.71 dB | 1.75 dB | `+0.59 dB` | ≈2,460 µs | `39×` slower (`63 µs`) |
+| `(128, 64)` | `8×4` | **3.50 dB** | 0.58 dB | **−0.59 dB** | 2.1 µs | **`4.4×` faster** (`9.1 µs`) |
+| `(256, 93)` | `32×8` | **2.49 dB** | 0.45 dB | **−0.61 dB** | 25 µs | `1.6×` slower (`15.5 µs`) |
+| `(256, 163)` | `32×8` | **3.32 dB** | 0.59 dB | **−0.49 dB** | 15 µs | `1.15×` faster (`17.5 µs`) |
+| `(512, 256)` | `32×8` | **2.48 dB** | 0.75 dB | **−0.31 dB** | 223 µs | `7.5×` slower (`29.7 µs`) |
+| `(1024, 386)` | `32×8` | 2.71 dB | 1.75 dB | `+0.59 dB` | 763 µs | `16×` slower (`48 µs`) |
 
 #### Hypercube GLDPC (`RM(2, 4)` / `RM(3, 5)`, exact component APP via Hartmann–Rudolph FWHT, `f32`, 50 iters)
 
 | Code | `Eb/N0` | Gap to bound | vs. `SCL8` (`CRC-24`) | vs. `SCL8` (`CRC-11`) | Pure decode | vs. software `SCL8` |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| `(256, 97)` | **3.49 dB** | 1.44 dB | **−0.23 dB†** | — | **2.8 µs** | **7.3× faster** (`20.4 µs`) |
-| `(512, 193)` | **2.79 dB** | 1.35 dB | **−0.03 dB** | `+0.27 dB` | **8.9 µs** | **4.2× faster** (`37 µs`) |
-| `(512, 257)` | **2.95 dB** | 1.21 dB | **−0.13 dB** | `+0.15 dB` | **7.1 µs** | **5.2× faster** (`37 µs`) |
-| `(1024, 385)` | **2.28 dB** | 1.32 dB | — | `+0.12 dB` | **24 µs** | **2.6× faster** (`62 µs`) |
-| `(1024, 513)` | **2.46 dB** | 1.14 dB | — | `+0.03 dB` | **20 µs** | **3.4× faster** (`68 µs`) |
+| `(256, 97)` | **3.49 dB** | 1.44 dB | **−0.23 dB†** | — | **2.1 µs** | **7.3× faster** (`15.0 µs`) |
+| `(512, 193)` | **2.79 dB** | 1.35 dB | **−0.03 dB** | `+0.27 dB` | **6.0 µs** | **4.8× faster** (`28.7 µs`) |
+| `(512, 257)` | **2.95 dB** | 1.21 dB | **−0.13 dB** | `+0.15 dB` | **4.8 µs** | **6.3× faster** (`30.1 µs`) |
+| `(1024, 385)` | **2.28 dB** | 1.32 dB | — | `+0.12 dB` | **17 µs** | **2.9× faster** (`49 µs`) |
+| `(1024, 513)` | **2.46 dB** | 1.14 dB | — | `+0.03 dB` | **14 µs** | **4.0× faster** (`57 µs`) |
 
-- **`n = 2048` (outside 5G tables; AFF3CT uses the Gaussian-approximation construction):** GLDPC `(2048, 1025)` hits WER `10⁻⁴` at **2.08 dB** (1.07 dB from the bound), slightly ahead of `SCL8` + CRC-11 (2.11 dB) and 0.06 dB behind `ASCL128` (2.02 dB), from the chart's data ([`wer.csv`](wer/wer.csv)). On one thread GLDPC takes 43 µs per word there, against 103 µs for `SCL8` and 7.7 µs for `ASCL128` ([`latency.csv`](wer/latency.csv)); an earlier 8-thread run put `SCL32` at 1.99 dB and 597 µs.
+- **`n = 2048` (outside 5G tables; AFF3CT uses the Gaussian-approximation construction):** GLDPC `(2048, 1025)` hits WER `10⁻⁴` at **2.08 dB** (1.07 dB from the bound), slightly ahead of `SCL8` + CRC-11 (2.11 dB) and 0.06 dB behind `ASCL128` (2.02 dB), from the chart's data ([`wer.csv`](wer/wer.csv)). On one thread GLDPC takes 43 µs per word there, against 103 µs for `SCL8` and 7.7 µs for `ASCL128` ([`latency.csv`](wer/latency.csv)); an earlier run put `SCL32` at 1.99 dB (its time was not re-measured on one thread).
 - **Distance to the bound:** the RM ensemble sits 0.45–0.75 dB from the normal approximation up to `n = 512`, but 1.75 dB at `(1024, 386)`, where the `32×8` ensemble falls well short. GLDPC sits 1.1–1.4 dB away, shrinking as `n` grows; the polar decoders at `n = 2048` are about 1.0 dB away. These gaps are the yardstick for the LDPC comparisons still to come.
-- **Worst-case latency (GLDPC):** all 50 iterations average **0.33 ms** at `n = 1024` (~3–4× below `ASCL128`'s full `L = 128` fallback, estimated by scaling `SCL32` to `1.1–1.2 ms`).
+- **Worst-case latency (GLDPC):** on pure noise, every block runs all 50 iterations: 139 / 280 / 560 µs at p99.9 for `n` = 512 / 1024 / 2048, against 1.8 / 3.3 / 6.7 ms for `ASCL128`'s full `L = 128` fallback ([Real-time behaviour](#real-time-behaviour)).
 - The GLDPC rows were measured with the earlier XorShift interleaver; re-measured with the current field-inversion interleaver, the points agree within noise (e.g. `(1024, 513)`: `5.0×10⁻⁵` at 2.5 dB; `(512, 257)`: `6.5×10⁻⁵` at 3.0 dB; [`docs/wer/wer.csv`](wer/wer.csv)).
-- **Where AFF3CT still wins:** `ASCL128` finishes most frames in a cheap first pass, making its *average* pure decode **3–7× faster** than GLDPC (`1.0–4.1 µs` at `n ≤ 1024`) and **0.05–0.60 dB** better on WER (`10⁻⁴`). AFF3CT's software `SCL8` is not its fastest path and hardware `SCL8` is far faster. The RM ensemble has no built-in error detection and a long worst-case tail when uncertified.
+- **Where AFF3CT still wins:** `ASCL128` finishes most frames in a cheap first pass, making its *average* pure decode **1.3–2.8× faster** than GLDPC on one thread (3.9 / 7.3 / 14 µs against 4.9 / 15 / 41 µs at `n` = 512 / 1024 / 2048, [`pareto.csv`](wer/pareto.csv)) and **0.05–0.60 dB** better on WER (`10⁻⁴`). AFF3CT's software `SCL8` is not its fastest path and hardware `SCL8` is far faster. The RM ensemble has no built-in error detection and a long worst-case tail when uncertified.
 
 #### Set aside: `Ag3LineCode` (512, 223)
 

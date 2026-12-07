@@ -3,12 +3,15 @@ message: "If you use this software, please cite it as below."
 type: software
 title: "ecc-hypercube: Reed–Muller and Hypercube GLDPC codes on the hypercube"
 abstract: >-
-  Dependency-free Rust encoding and decoding of Reed–Muller codes on the
-  hypercube: the 2013 hypercube majority-logic decoder (Reed's 1954 algorithm)
-  with bit-packed voting, recursive soft-decision list decoding, and
-  automorphism-ensemble decoding with maximum-likelihood certificates for
-  early stopping, and generalized LDPC codes built from extended-Hamming
-  hypercube checks with exact Hartmann–Rudolph component decoding.
+  Dependency-free, no_std-capable Rust encoding and decoding of
+  error-correcting codes on the hypercube: Reed–Muller codes with the 2013
+  hypercube majority-logic decoder (Reed's 1954 algorithm), recursive
+  soft-decision list decoding, and allocation-free automorphism-ensemble
+  decoding with maximum-likelihood certificates for early stopping;
+  generalized LDPC codes built from extended-Hamming hypercube checks with
+  exact Hartmann–Rudolph component decoding, blind LLR scaling and opt-in
+  rescue of blocks stuck in trapping sets; and cyclic Euclidean-geometry
+  codes with hard-decision majority-logic decoding.
 authors:
   - family-names: Bui
     given-names: Tue
@@ -19,8 +22,8 @@ url: "https://tuebui.com/intuitive-information/hamming-hypercube/"
 license:
   - MIT
   - Apache-2.0
-version: 0.5.1
-date-released: 2026-11-22
+version: 0.6.0
+date-released: 2026-12-06
 keywords:
   - error-correcting codes
   - Reed–Muller codes
@@ -30,6 +33,7 @@ keywords:
   - automorphism ensemble decoding
   - maximum-likelihood certificate
   - generalized LDPC codes
+  - Euclidean geometry codes
   - Rust
 references:
   - type: software

@@ -1,7 +1,7 @@
 {
   "upload_type": "software",
   "title": "ecc-hypercube: Reed–Muller and Hypercube GLDPC codes on the hypercube",
-  "description": "<p>Dependency-free Rust encoding and decoding of Reed–Muller codes on the hypercube: the 2013 hypercube majority-logic decoder (Reed's 1954 algorithm) with bit-packed voting, recursive soft-decision list decoding, and automorphism-ensemble decoding with maximum-likelihood certificates for early stopping, and generalized LDPC codes built from extended-Hamming hypercube checks with exact Hartmann–Rudolph component decoding.</p><p>Dual-licensed under MIT OR Apache-2.0; both license texts are included in the archive.</p>",
+  "description": "<p>Dependency-free, no_std-capable Rust encoding and decoding of error-correcting codes on the hypercube: Reed–Muller codes with the 2013 hypercube majority-logic decoder (Reed's 1954 algorithm), recursive soft-decision list decoding, and allocation-free automorphism-ensemble decoding with maximum-likelihood certificates for early stopping; generalized LDPC codes built from extended-Hamming hypercube checks with exact Hartmann–Rudolph component decoding, blind LLR scaling and opt-in rescue of blocks stuck in trapping sets; and cyclic Euclidean-geometry codes with hard-decision majority-logic decoding.</p><p>Dual-licensed under MIT OR Apache-2.0; both license texts are included in the archive.</p>",
   "creators": [
     {
       "name": "Bui, Tue"
@@ -17,6 +17,7 @@
     "automorphism ensemble decoding",
     "maximum-likelihood certificate",
     "generalized LDPC codes",
+    "Euclidean geometry codes",
     "Rust"
   ],
   "related_identifiers": [
