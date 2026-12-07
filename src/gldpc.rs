@@ -758,7 +758,7 @@ impl HypercubeGldpc {
         scratch: &mut GldpcScratch,
     ) -> Result<(usize, bool), Error> {
         let (mut half_iters, converged) = self.decode_into_scratch(llrs, max_iters, scratch)?;
-        if converged || attempts == 0 {
+        if converged || attempts == 0 || attempt_iters == 0 {
             return Ok((half_iters, converged));
         }
         let mut cand = RescueCandidates::new(attempts.min(RESCUE_MAX));
@@ -818,6 +818,12 @@ impl HypercubeGldpc {
     }
 
     fn run_bp_from_t_ch(&self, max_iters: usize, scratch: &mut GldpcScratch) -> (usize, bool) {
+        if max_iters == 0 {
+            // no iterations: the decision is the channel's (same sign convention), not the
+            // previous block's
+            scratch.t_tot.copy_from_slice(&scratch.t_ch);
+            return (0, false);
+        }
         scratch.t_a.fill(0.0);
         scratch.t_b.fill(0.0);
 
@@ -1257,6 +1263,29 @@ mod tests {
         // in the waterfall (here) it frees fewer blocks than in the floor, where most stuck
         // blocks are a few wrong bits deep
         assert!(4 * fixed >= failed, "rescued {fixed} of {failed}");
+    }
+
+    #[test]
+    fn zero_iterations_decide_from_the_channel() {
+        let code = HypercubeGldpc::new(512, GldpcRate::Rate1_2).unwrap();
+        let mut scratch = code.scratch();
+        // a previous block leaves its decision in the scratch
+        let ones = vec![5.0f32; 512];
+        code.decode_into_scratch(&ones, 50, &mut scratch).unwrap();
+        let mut llrs = vec![-3.0f32; 512];
+        llrs[7] = 1.0; // one wrong bit: not a codeword, so decoding would start
+        for (iters, attempts, attempt_iters) in [(0, 0, 0), (0, 4, 0), (0, 4, 10), (50, 4, 0)] {
+            let (h, _) = code
+                .decode_with_rescue_into_scratch(&llrs, iters, attempts, attempt_iters, &mut scratch)
+                .unwrap();
+            if iters == 0 && attempt_iters == 0 {
+                assert_eq!(h, 0);
+                assert!((0..512).all(|i| scratch.bit(i) == (i == 7)));
+            }
+            if iters == 50 {
+                assert_eq!(h, code.decode_into_scratch(&llrs, 50, &mut code.scratch()).unwrap().0);
+            }
+        }
     }
 
     #[test]
