@@ -80,6 +80,52 @@ impl GldpcScratch {
     }
 }
 
+/// Most rescue attempts [`HypercubeGldpc::decode_with_rescue_into_scratch`] makes per block.
+const RESCUE_MAX: usize = 64;
+
+/// The `cap` least reliable distinct bits offered so far, sorted by `|LLR|` (fixed size, no heap).
+struct RescueCandidates {
+    bit: [u32; RESCUE_MAX],
+    mag: [f32; RESCUE_MAX],
+    pin: [f32; RESCUE_MAX],
+    len: usize,
+    cap: usize,
+}
+
+impl RescueCandidates {
+    fn new(cap: usize) -> Self {
+        Self {
+            bit: [0; RESCUE_MAX],
+            mag: [0.0; RESCUE_MAX],
+            pin: [0.0; RESCUE_MAX],
+            len: 0,
+            cap,
+        }
+    }
+
+    fn offer(&mut self, bit: usize, mag: f32) {
+        if self.cap == 0 || (self.len == self.cap && mag >= self.mag[self.len - 1]) {
+            return;
+        }
+        if self.bit[..self.len].contains(&(bit as u32)) {
+            return;
+        }
+        let mut j = if self.len < self.cap {
+            self.len += 1;
+            self.len - 1
+        } else {
+            self.cap - 1
+        };
+        while j > 0 && self.mag[j - 1] > mag {
+            self.bit[j] = self.bit[j - 1];
+            self.mag[j] = self.mag[j - 1];
+            j -= 1;
+        }
+        self.bit[j] = bit as u32;
+        self.mag[j] = mag;
+    }
+}
+
 /// Hypercube GLDPC code with systematic GF(2) encoding and Hartmann-Rudolph FWHT decoding.
 #[derive(Debug, Clone)]
 pub struct HypercubeGldpc {
@@ -514,6 +560,13 @@ impl HypercubeGldpc {
         })
     }
 
+    /// Group-B wiring for diagnostics: Group-B cube `b`, slot `j` (`j < 16` or `32`) holds codeword
+    /// bit `group_b_order()[b * cube_len + j]`. Group-A cube `a` holds bits `16a..16a + 16`.
+    #[doc(hidden)]
+    pub fn group_b_order(&self) -> &[usize] {
+        &self.perm
+    }
+
     /// Codeword length `n`.
     pub fn codeword_len(&self) -> usize {
         self.n
@@ -678,6 +731,90 @@ impl HypercubeGldpc {
             *dst = clamp_t(fast_tanh_f32(-0.5 * l));
         }
         Ok(self.run_bp_from_t_ch(max_iters, scratch))
+    }
+
+    /// Like [`decode_into_scratch`](Self::decode_into_scratch), but if belief propagation does not
+    /// converge, retries with one bit pinned: up to `attempts` (at most 64) re-decodes of
+    /// `attempt_iters` iterations each, stopping at the first that converges. Returns
+    /// `(half_iters, converged)` with `half_iters` summed over every decode.
+    ///
+    /// The candidates are the bits of the components the failed decision leaves unsatisfied,
+    /// least reliable channel LLR first; each attempt pins one of them hard to the opposite of
+    /// the failed decision (a Chase-style search, Chase 1972, over BP). Floor failures leave a few
+    /// wrong bits that BP cannot move; pinning one is usually enough to free the rest.
+    ///
+    /// It only runs on blocks plain decoding fails on, so the average time barely changes, but
+    /// the worst case (pure noise, or a block it cannot fix) grows to `max_iters + attempts ×
+    /// attempt_iters` iterations. A converged result still satisfies every check, so failures
+    /// stay detected; whether a rescue lands on a wrong codeword is measured in
+    /// `docs/RESULTS.md` ("Error floor"). Without convergence the bits in `scratch` are those of
+    /// the last attempt.
+    pub fn decode_with_rescue_into_scratch(
+        &self,
+        llrs: &[f32],
+        max_iters: usize,
+        attempts: usize,
+        attempt_iters: usize,
+        scratch: &mut GldpcScratch,
+    ) -> Result<(usize, bool), Error> {
+        let (mut half_iters, converged) = self.decode_into_scratch(llrs, max_iters, scratch)?;
+        if converged || attempts == 0 {
+            return Ok((half_iters, converged));
+        }
+        let mut cand = RescueCandidates::new(attempts.min(RESCUE_MAX));
+        for a in 0..(self.n / 16) {
+            let base = a * 16;
+            let mut bits = 0u32;
+            for i in 0..16 {
+                bits |= (scratch.t_tot[base + i].to_bits() >> 31) << i;
+            }
+            if !is_valid_ehamming16(bits) {
+                for i in 0..16 {
+                    cand.offer(base + i, llrs[base + i].abs());
+                }
+            }
+        }
+        let cube = match self.rate {
+            GldpcRate::Rate3_8 => 16,
+            GldpcRate::Rate1_2 => 32,
+        };
+        for b in 0..(self.n / cube) {
+            let slots = &self.perm[b * cube..(b + 1) * cube];
+            let mut bits = 0u32;
+            for (i, &p) in slots.iter().enumerate() {
+                bits |= (scratch.t_tot[p].to_bits() >> 31) << i;
+            }
+            let ok = if cube == 16 {
+                is_valid_ehamming16(bits)
+            } else {
+                is_valid_ehamming32(bits)
+            };
+            if !ok {
+                for &p in slots {
+                    cand.offer(p, llrs[p].abs());
+                }
+            }
+        }
+        // pin direction from the failed decision: bit 1 (t < 0) is pinned towards 0 (t -> +1)
+        for j in 0..cand.len {
+            cand.pin[j] = if scratch.bit(cand.bit[j] as usize) {
+                1.0
+            } else {
+                -1.0
+            };
+        }
+        for j in 0..cand.len {
+            let i = cand.bit[j] as usize;
+            let original = scratch.t_ch[i];
+            scratch.t_ch[i] = clamp_t(cand.pin[j]);
+            let (h, ok) = self.run_bp_from_t_ch(attempt_iters, scratch);
+            scratch.t_ch[i] = original;
+            half_iters += h;
+            if ok {
+                return Ok((half_iters, true));
+            }
+        }
+        Ok((half_iters, false))
     }
 
     fn run_bp_from_t_ch(&self, max_iters: usize, scratch: &mut GldpcScratch) -> (usize, bool) {
@@ -1075,7 +1212,72 @@ mod tests {
                     converged_count += 1;
                 }
             }
-            assert!(converged_count >= 38, "expected >=38/40 converged, got {converged_count}");
+            assert!(
+                converged_count >= 38,
+                "expected >=38/40 converged, got {converged_count}"
+            );
+        }
+    }
+
+    #[test]
+    fn rescue_frees_stuck_blocks_and_keeps_detection() {
+        let mut rng = XorShift64(0x7E5C_0E00_0000_0001);
+        let (n, db) = (512, 2.25f64);
+        let code = HypercubeGldpc::new(n, GldpcRate::Rate1_2).unwrap();
+        let r = code.message_len() as f64 / n as f64;
+        let sigma = (1.0 / (2.0 * r * 10f64.powf(db / 10.0))).sqrt();
+        let scale = (2.0 / (sigma * sigma)) as f32;
+        let (mut plain, mut rescue) = (code.scratch(), code.scratch());
+        let mut llrs = vec![0.0f32; n];
+        let (mut failed, mut fixed) = (0, 0);
+        for _ in 0..1500 {
+            let msg: Bits = (0..code.message_len()).map(|_| (rng.next() & 1) != 0).collect();
+            let cw = code.encode(&msg).unwrap();
+            for (dst, &bit) in llrs.iter_mut().zip(&cw) {
+                let tx = if bit { 1.0 } else { -1.0 };
+                *dst = scale * (tx + sigma * gaussian(&mut rng)) as f32;
+            }
+            let (h0, c0) = code.decode_into_scratch(&llrs, 50, &mut plain).unwrap();
+            let (h, c) = code
+                .decode_with_rescue_into_scratch(&llrs, 50, 16, 20, &mut rescue)
+                .unwrap();
+            let out: Bits = (0..n).map(|i| rescue.bit(i)).collect();
+            assert_eq!(c, code.is_valid_codeword(&out));
+            assert!(h <= 2 * (50 + 16 * 20));
+            if c0 {
+                // converged blocks are untouched
+                assert!(c && h == h0);
+                assert!((0..n).all(|i| plain.bit(i) == rescue.bit(i)));
+            } else {
+                failed += 1;
+                fixed += (c && out == cw) as usize;
+            }
+        }
+        assert!(failed >= 5, "too few plain failures to test: {failed}");
+        // in the waterfall (here) it frees fewer blocks than in the floor, where most stuck
+        // blocks are a few wrong bits deep
+        assert!(4 * fixed >= failed, "rescued {fixed} of {failed}");
+    }
+
+    #[test]
+    fn rescue_rejects_pure_noise() {
+        let mut rng = XorShift64(0x0B5E_55ED_0000_0002);
+        let n = 512;
+        let code = HypercubeGldpc::new(n, GldpcRate::Rate1_2).unwrap();
+        let r = code.message_len() as f64 / n as f64;
+        let sigma = (1.0 / (2.0 * r * 10f64.powf(3.0 / 10.0))).sqrt();
+        let scale = (2.0 / (sigma * sigma)) as f32;
+        let mut scratch = code.scratch();
+        let mut llrs = vec![0.0f32; n];
+        for _ in 0..40 {
+            for slot in llrs.iter_mut() {
+                *slot = scale * ((sigma * gaussian(&mut rng)) as f32);
+            }
+            let (h, c) = code
+                .decode_with_rescue_into_scratch(&llrs, 50, 16, 20, &mut scratch)
+                .unwrap();
+            assert!(!c, "pure noise accepted after rescue");
+            assert_eq!(h, 2 * (50 + 16 * 20));
         }
     }
 }

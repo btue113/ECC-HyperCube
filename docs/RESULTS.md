@@ -215,7 +215,47 @@ These are single runs on a desktop (about ±15% on time) and software on both si
 
 - **The curves flatten below about `10⁻⁶`.** Per quarter dB the WER falls 8–22× down to about `10⁻⁶`, but then only 3–6× (4.4× at `n = 512` from 3.5 dB, 6× at `n = 1024` from 3.0 dB, 3.3× at `n = 2048` from 2.5 dB). That is the start of an error floor, around `10⁻⁷`–`10⁻⁸`.
 - **Every failure was detected:** none of the 324 failures converged, so none was a valid but wrong codeword, and no low-weight codeword turned up. The floor comes from the decoder, not the code's distance. A receiver sees each failure and can ask for a retransmission.
-- **The floor failures are small and stuck.** At the highest Eb/N0 most failures leave 11–20 wrong bits (all 26 at `n = 2048`, 2.75 dB; 21 of 41 at `n = 1024`, 3.0 dB), while closer to the waterfall they spread up to about 120 (`n = 1024`, 2.75 dB: 12–121). That is the signature of trapping sets: small groups of bits that the component decoders keep confirming. Lowering the floor would mean finding and breaking those sets (for example, through the interleaver), or post-processing the unconverged words. Neither has been tried.
+- **The floor failures are small and stuck.** At the highest Eb/N0 most failures leave 11–20 wrong bits (all 26 at `n = 2048`, 2.75 dB; 21 of 41 at `n = 1024`, 3.0 dB), while closer to the waterfall they spread up to about 120 (`n = 1024`, 2.75 dB: 12–121). That is the signature of trapping sets: small groups of bits that the component decoders keep confirming.
+
+**What the stuck bits are.** Separate runs saved every failure's wrong-bit positions and received LLRs: 860 failures at five points (`n = 512` at 3.25 and 3.5 dB, `1024` at 2.75 dB, `2048` at 2.375 and 2.5 dB; [`gldpc_traps.rs`](../examples/gldpc_traps.rs), grouped by [`gldpc_traps.py`](../scripts/gldpc_traps.py)).
+
+- **Near-codewords:** most components that hold wrong bits hold a weight-4 local codeword, so they are satisfied and keep confirming those bits. A few hold 3 wrong bits (sometimes 1 or 5) and are unsatisfied. Most floor failures leave exactly 4 unsatisfied components (105 of 150 at `n = 512`, 3.5 dB; 31 of 60 at `n = 2048`, 2.5 dB).
+- **At `n = 512` and `1024` nothing recurs:** every position set is distinct, and no bit is wrong more often than in random sets of the same sizes. These are many different structures, not a few bad ones.
+- **At `n = 2048` one structure recurs:** 37 of 210 failures (13 of 60 at 2.5 dB) are the same (12, 4) trapping set. Four Group-A cubes at offsets `{a, a+24, a+25, a+49}` (mod 128) each hold 3 wrong bits, and three Group-B cubes each hold 4. The Group-B wiring `a = 2b + step(s)` is the same for every `b`, so this set exists at every shift; some exact position sets occur 2–3 times. An interleaver that varies with `b` could break it, but that changes the code and needs every GLDPC result re-measured, and it would not touch the `n = 512` and `1024` floors.
+
+**Rescue: pin one bit and decode again.** `HypercubeGldpc::decode_with_rescue_into_scratch` runs normal decoding. If that does not converge, it re-decodes up to `attempts` times with `attempt_iters` iterations each.
+- **Candidates:** the bits of the unsatisfied components, least reliable channel LLR first.
+- **Each attempt:** pins one candidate hard to the opposite of the failed decision.
+- **How it ends:** the first attempt that converges wins.
+
+This is a Chase-style search (Chase, 1972) over BP. Pinning one wrong bit of a trapping set is usually enough to free the rest. It uses no memory beyond the scratch and allocates nothing.
+
+Replayed on all 860 saved failures:
+- The WER over the same streams follows exactly, because the rescue never touches a block that converges.
+- Timing is single-threaded.
+- Data: [`gldpc_rescue.csv`](wer/gldpc_rescue.csv), from [`gldpc_rescue.py`](../scripts/gldpc_rescue.py).
+
+| `n` | `Eb/N0` | Words | Plain BP | + rescue 16 × 20 it. | + rescue 32 × 20 it. | Undetected |
+| :--- | :---: | ---: | :---: | :---: | :---: | :---: |
+| 512 | 3.25 dB | 34M | `8.9×10⁻⁶` (300) | `8.6×10⁻⁷` (29) | `3.8×10⁻⁷` (13) | 0 |
+| 512 | 3.5 dB | 132M | `1.1×10⁻⁶` (150) | `5.3×10⁻⁸` (7) | `2.3×10⁻⁸` (3) | 0 |
+| 1024 | 2.75 dB | 79M | `2.5×10⁻⁶` (200) | `3.8×10⁻⁷` (30) | `3.0×10⁻⁷` (24) | 0 |
+| 2048 | 2.375 dB | 112M | `1.3×10⁻⁶` (150) | `1.3×10⁻⁷` (14) | `9.8×10⁻⁸` (11) | 0 |
+| 2048 | 2.5 dB | 124M | `4.8×10⁻⁷` (60) | 0 of 60 left (`< 2.4×10⁻⁸`) | 0 left | 0 |
+
+- **It removes the floor failures.**
+  - Of the 380 failures with at most 24 wrong bits (the floor kind, including every (12, 4) set), 379 were rescued.
+  - It helps less on large waterfall failures: 89% of those with 25–48 wrong bits and 78% of those with more were rescued. So the gain grows with Eb/N0: 7–11× near `10⁻⁶`, 21× at `n = 512`, 3.5 dB, and every failure at `n = 2048`, 2.5 dB.
+  - On the `n = 512`, 3.25 dB set, erasing the unsatisfied components instead rescued 11%, and halving their LLRs 29%. Ranking candidates by how many unsatisfied components they sit in did no better than ranking by `|LLR|`.
+- **Detection is kept:**
+  - None of the rescues (780 with 16 attempts, 809 with 32) converged to a wrong codeword.
+  - None of 6,000 pure-noise blocks was accepted, against 16 or 32 attempts each (2,000 per length).
+  - A rescue that converges satisfies every check, like a normal decode. A wrong one would still be possible at some rate, but none occurred here.
+- **The cost is the worst case:**
+  - A block that cannot be fixed runs the whole budget. With 16 × 20 iterations that is 370 iterations instead of 50: 0.96 / 1.9 / 3.8 ms per pure-noise block at `n` = 512 / 1024 / 2048, against 0.13 / 0.26 / 0.53 ms (means; every noise block runs the full budget).
+  - A failed block took 0.3–1.2 ms on average with the rescue.
+  - The mean decode time does not move, because the rescue runs only on the 10⁻⁶ of blocks that fail.
+  - The rescue is therefore opt-in: for links with retransmission, plain decoding is shorter in the worst case; for links that need the lowest error rate, it lowers the floor about 10–20×.
 
 ### Wrong noise estimate
 
@@ -319,6 +359,14 @@ if decision.converged {
     // every parity check holds, so decision.message is a valid codeword's message;
     // when it is false, the decoder has detected its own failure
 }
+```
+
+```rust
+// Zero-allocation decoding, with rescue for the rare blocks BP leaves stuck:
+// up to 16 re-decodes of 20 iterations, each with one suspect bit pinned
+let mut scratch = code.scratch();
+let (_half_iters, converged) = code.decode_with_rescue_into_scratch(&llrs, 50, 16, 20, &mut scratch)?;
+let bit0 = scratch.bit(0);
 ```
 
 ```rust
@@ -490,7 +538,7 @@ cargo run --release --example realtime -- point gldpc38 512 2.792 20000   # GLDP
 Fixed seeds, so each command reproduces its CSV exactly (the timing in `pareto.py` aside).
 
 ```sh
-for e in gldpc_floor mismatch quantize ml_bound footprint realtime; do cargo build --release --example $e; done
+for e in gldpc_floor gldpc_traps mismatch quantize ml_bound footprint realtime; do cargo build --release --example $e; done
 E=target/release/examples
 
 # Pareto: time every decoder at its own WER 1e-4 point (idle machine; needs scripts/aff3ct_realtime built)
@@ -501,6 +549,17 @@ $E/ml_bound 3 7 32 8 2,2.5,3,3.5,4                                       # and 4
 
 # Error floor: gldpc_floor <n> <dbs> [max_words] [max_errs]  (~1.5 h on 8 cores)
 $E/gldpc_floor 1024 2.75,3.0,3.25 300000000 50                           # and 512 3.25,3.5,3.75; 2048 2.5,2.75 150000000
+
+# Floor structures and rescue: gldpc_traps <n> <db> <max_words> <max_fails> [max_weight] [llr_file]  (~1.5 h on 8 cores)
+mkdir -p target/traps
+for p in "512 3.25 300" "1024 2.75 200" "2048 2.375 150" "512 3.5 150" "2048 2.5 60"; do
+  set -- ${=p}   # zsh; plain `set -- $p` in bash
+  $E/gldpc_traps $1 $2 400000000 $3 $1 target/traps/llr_$1_$2.bin > target/traps/traps_$1_$2.txt
+done
+for n in 512 1024 2048; do $E/gldpc_traps $n wiring > target/traps/wiring_$n.txt; done
+python3 scripts/gldpc_traps.py target/traps/wiring_2048.txt target/traps/traps_2048_*.txt   # structures
+cargo build --release --example gldpc_rescue
+python3 scripts/gldpc_rescue.py target/traps                              # idle machine: docs/wer/gldpc_rescue.csv
 
 # Noise mismatch: <decoder> <dbs> <deltas>
 $E/mismatch gldpc 1024 1.75,2,2.25,2.5,2.75 -6,-3,0,3,6           # plus higher Eb/N0 for ±6 and +3 dB, up to 4.75

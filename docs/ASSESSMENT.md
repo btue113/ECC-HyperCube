@@ -65,8 +65,9 @@ The strongest systems code here, against polar.
 - **Distance from the limit:** 1.07–1.21 dB. That is within 0.14 dB of `SCL8`, and 0.06–0.35 dB behind `ASCL128`.
 - **Error floor** ([details](RESULTS.md#error-floor-gldpc)):
   - The slope flattens below about `10⁻⁶`, which puts a floor near `10⁻⁷`–`10⁻⁸`.
-  - Floor failures leave 11–20 wrong bits and never converge. That looks like trapping sets, but the sets have not been identified.
-  - Every failure is detected, so retransmission handles them. Going much lower without retransmission would mean breaking those structures or post-processing unconverged blocks.
+  - Floor failures leave 11–20 wrong bits and never converge: near-codewords where most touched components hold a weight-4 local codeword and about 4 are left unsatisfied. At `n = 512` and `1024` no structure recurs. At `n = 2048` one (12, 4) trapping set, repeated at every shift of the wiring, accounts for about a fifth of the failures.
+  - Every failure is detected, so retransmission handles them.
+  - Without retransmission, the opt-in rescue (`decode_with_rescue_into_scratch`: up to 16 re-decodes, each with one suspect bit pinned) frees 379 of 380 floor-type failures, with no wrong codeword and no noise block accepted. That lowers the WER 7–11× near `10⁻⁶` and 21× or more deeper in the floor. The price is a 7× longer worst case (3.8 ms at `n = 2048`).
 - **Noise estimate: needed on its own, not with `LlrScaleEstimator`** ([details](RESULTS.md#wrong-noise-estimate)):
   - Decoding the LLRs as given, it needs `σ²` within about ±3 dB: at ±3 dB the WER `10⁻⁴` point moves by +0.13 to +0.43 dB, and at 6 dB off by +1.4 dB (over-confident) or +2.3 dB (under-confident). There are no silent errors at any mismatch.
   - Rescaling the LLRs first with `LlrScaleEstimator` (moments of the received block; opt-in) removes the dependence: every mismatch from −6 to +6 dB decodes as well as the exact `σ²`.
@@ -77,7 +78,7 @@ The strongest systems code here, against polar.
   - Against sum-product + CRC-16, GLDPC is 0.15–0.37 dB behind at `n ≥ 1024`, even at 512 and ahead at 256; that decoder is 19–25× slower in AFF3CT.
   - Without any CRC, LDPC is better by 0.01–0.16 dB (min-sum) or 0.25–0.45 dB (sum-product), with undetected errors.
   - LDPC min-sum has the shorter worst case (20 iterations against GLDPC's 50).
-  - At low error rates the order turns: LDPC sum-product at `(2048, 1025)` stalls near `10⁻⁶` (`7×10⁻⁷` at 2.5 dB, 13 of 14 errors passing every check), where GLDPC is at `5.7×10⁻⁷` and still falling, every failure detected.
+  - At low error rates the order turns: LDPC sum-product at `(2048, 1025)` stalls near `10⁻⁶` (`7×10⁻⁷` at 2.5 dB, 13 of 14 errors passing every check), where GLDPC is at `5.7×10⁻⁷` and still falling, every failure detected (with the rescue, 0 of 60 failures left in 1.2×10⁸ words).
 
 ## 2. RM ensemble (n = 128, 256)
 
@@ -125,4 +126,4 @@ An affine-line LDPC code on the `8 × 8 × 8` cube over `GF(8)`, removed before 
 1. **Blind noise-scale estimate for `HypercubeGldpc`: done.** `LlrScaleEstimator` (M2M4 moments; Pauluzzi & Beaulieu, 2000) removes the ±6 dB losses and costs nothing when tracked over recent blocks.
 2. **Zero-allocation RM decoding: done.** Profiling showed the allocations came from per-decode working buffers and from the random relabelling matrices (most of the 1,388 at `n = 512`); both now live in `RmScratch`, decisions are bit-identical, and `tests/zero_alloc.rs` guards it.
 3. **An LDPC baseline: done.** 5G NR LDPC at every GLDPC `(n, k)`, with and without CRC-16, under two AFF3CT decoders (above).
-4. **The GLDPC floor:** record the positions of the stuck bits to see whether the same small structures recur, then try an interleaver change (which changes the code and needs every GLDPC result re-measured) or post-processing of unconverged blocks.
+4. **The GLDPC floor: done.** The stuck bits form many different near-codewords at `n = 512` and `1024`, plus one recurring (12, 4) set at `n = 2048`. Post-processing (pin one suspect bit, decode again) removes nearly all floor failures without silent errors, at the cost of the worst case. An interleaver that breaks the `n = 2048` set remains possible, but it changes the code and would not help the shorter lengths.
