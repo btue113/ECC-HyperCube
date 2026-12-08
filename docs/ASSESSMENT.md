@@ -47,7 +47,7 @@ One block at a time, on pure noise (the worst case: every iteration, copy or lis
 | Decoder | `n` | Worst case (pure noise, p99.9) | Wrong answers passed as valid | Pure noise accepted |
 | :--- | :--- | :--- | :--- | :--- |
 | RM ensemble `8×4` (`16×4` at 512) | 128 / 256 / 512 | 36 / 67 / 2,293 µs | all (no detection) | always |
-| `HypercubeGldpc` | 512 / 1024 / 2048 | 139 / 280 / 560 µs | **0** (0 in 1.17×10⁹ words of the floor runs) | **0 of 10,000** |
+| `HypercubeGldpc` | 512 / 1024 / 2048 | 139 / 280 / 560 µs | **0** (0 in 600,000 failures / 5.9×10⁹ words; `< 1.5×10⁻⁵` per failure) | **0 of 10,000** |
 | Polar `SCL8` + CRC-11 | 128 – 2048 | **17 – 166 µs** | 1 of 55 | 0.3% |
 | Polar `ASCL128` + CRC-11 | 128 – 2048 | 0.54 – 6.7 ms | 17 of 47 (36%) | 6.5% |
 
@@ -56,7 +56,7 @@ One block at a time, on pure noise (the worst case: every iteration, copy or lis
 The strongest systems code here, against polar.
 
 - **Fastest at p99.9 from `n = 512` up:** 15 / 46 / 107 µs, against 39 / 68 / 126 µs for `SCL8` and 69 / 62 / 127 µs for `ASCL128`. On average it is 2.7–6.1× faster than `SCL8`. `ASCL128` is still faster on average (3.9–14 µs).
-- **Detection without a CRC:** 0 wrong answers passed as valid in 1.17×10⁹ words (down to WER `2.3×10⁻⁸`), and 0 of 10,000 pure-noise blocks accepted.
+- **Detection without a CRC** ([details](RESULTS.md#undetected-errors-gldpc)): 0 undetected errors in 600,000 failures (5.9×10⁹ words at WER `10⁻⁴`, `< 1.5×10⁻⁵` per failure at 95% confidence for each rate-1/2 code, matching CRC-16's `1.53×10⁻⁵`; importance sampling at `(256, 97)` estimates `~6×10⁻⁶` per failure from the 330 codewords up to weight 34), plus 0 in 1.17×10⁹ floor-run words down to WER `2.3×10⁻⁸` and 0 of 10,000 pure-noise blocks accepted.
 - **Minimum distance** ([`DISTANCE.md`](DISTANCE.md)): `d_min ≥ 24` (and even) proved for all seven codes in CI, with exact `d_min = 24` at `(256, 97)`, `44` at `(512, 193)` and `28` at `(512, 257)`; exhaustive search gives `≥ 34` at `(1024, 385)` and `(2048, 769)`, `≥ 32` at `(1024, 513)` and `≥ 30` at `(2048, 1025)`.
 - **Iteration budget** ([`gldpc_iters.csv`](wer/gldpc_iters.csv)): near WER `10⁻⁴`, decoding converges in `1.44–4.47` full iterations on average (`p99.9` = `5–11` full iterations across all seven codes).
 - **Embedded fit:**

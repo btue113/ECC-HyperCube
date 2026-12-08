@@ -71,7 +71,7 @@ For 512–2048-bit blocks that need a bounded decode time and a reliable "this f
 
 [![Word error rate and single-thread decode time vs. Eb/N0 for Hypercube GLDPC and 5G polar codes at n = 512, 1024 and 2048](docs/wer/gldpc_overview.svg)](https://btue113.github.io/ECC-HyperCube/wer/gldpc_overview.html)
 
-- **Detects its own failures:** no undetected error in about 30 million words and no noise accepted as a codeword, with no CRC. Polar `SCL8` + CRC-11 accepts 0.3% of pure noise.
+- **Detects its own failures:** 0 undetected errors in 600,000 failures (5.9×10⁹ words at WER `10⁻⁴`, `< 1.5×10⁻⁵` per failure at 95% confidence — matching CRC-16 without the 16 bits; importance sampling at `(256, 97)` estimates `~6×10⁻⁶` per failure) and no pure noise accepted as a codeword ([details](docs/RESULTS.md#undetected-errors-gldpc)). Polar `SCL8` + CRC-11 accepts 0.3% of pure noise.
 - **Fast:** near WER `10⁻⁴`, 2.7–6.1× faster than `SCL8` on average and 1.3–2.6× faster at p99.9.
 - **Bounded:** at most 50 iterations, so the worst case is 0.14 / 0.28 / 0.56 ms at `n = 512 / 1024 / 2048`, 2.7–3.4× `SCL8`'s.
 - **Trade-offs:** up to 0.27 dB behind `SCL8` + CRC-11 at `n = 512` and 0.12 dB at 1024 (slightly ahead at 2048); `ASCL128` is faster on average and 0.06–0.6 dB better, but has a millisecond worst case and a weak CRC check.

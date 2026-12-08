@@ -260,12 +260,15 @@ fn dfs(
     }
 }
 
+type SparseCw = Vec<(u16, u16)>;
+type EnumResult = (BTreeMap<usize, usize>, u64, BTreeSet<SparseCw>);
+
 fn enumerate_subset_nullspace(
     n: usize,
     deg_b: usize,
     perm: &[usize],
     max_w: usize,
-) -> (BTreeMap<usize, usize>, u64, BTreeSet<Vec<(u16, u16)>>) {
+) -> EnumResult {
     let na = n / 16;
     let nb = n / deg_b;
     let checks_per_b = if deg_b == 16 { 5 } else { 6 };

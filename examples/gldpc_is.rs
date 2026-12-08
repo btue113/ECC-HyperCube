@@ -75,6 +75,7 @@ struct Acc {
     hits: u64,
     fails: u64,
     correct: u64,
+    other_cw: u64,
     sum_w: f64,
     sum_w2: f64,
     pair_w: f64,
@@ -86,6 +87,7 @@ impl Acc {
         self.hits += o.hits;
         self.fails += o.fails;
         self.correct += o.correct;
+        self.other_cw += o.other_cw;
         self.sum_w += o.sum_w;
         self.sum_w2 += o.sum_w2;
         self.pair_w += o.pair_w;
@@ -188,6 +190,8 @@ fn main() {
                                 acc.hits += 1;
                                 acc.sum_w += w;
                                 acc.sum_w2 += w * w;
+                            } else {
+                                acc.other_cw += 1;
                             }
                         }
                         total.lock().unwrap().add(&acc);
@@ -204,7 +208,14 @@ fn main() {
             e.4 += acc.pair_w / acc.samples as f64;
         }
         let (mut tp, mut tv, mut tpair, mut texact) = (0.0, 0.0, 0.0, 0.0);
+        let mut tsamples = 0u64;
         for (&w, (count, acc, p, var, pair)) in &by_w {
+            if acc.other_cw > 0 {
+                eprintln!(
+                    "note: db={db} w={w}: {} samples converged to another unlisted codeword",
+                    acc.other_cw
+                );
+            }
             let m = acc.samples as f64;
             let exact = *count as f64 * q_func((w as f64).sqrt() / sigma);
             println!(
@@ -215,15 +226,15 @@ fn main() {
                 acc.fails as f64 / m,
                 acc.correct as f64 / m,
             );
+            tsamples += acc.samples;
             tp += p;
             tv += var;
             tpair += pair;
             texact += exact;
         }
         println!(
-            "{db},total,{},{},{tp:.3e},{:.3},{tpair:.3e},{texact:.3e},,,",
+            "{db},total,{},{tsamples},{tp:.3e},{:.3},{tpair:.3e},{texact:.3e},,,",
             codewords.len(),
-            samples * codewords.len() as u64,
             if tp > 0.0 { tv.sqrt() / tp } else { f64::NAN },
         );
     }
