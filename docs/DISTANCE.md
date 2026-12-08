@@ -89,6 +89,7 @@ Because Theorem 1 leaves only $K_{4,4}$ ($w = 16$) and $K_{5,5} \setminus M_5$ (
 - **Hard-decision detection is guaranteed:** any error pattern of weight $< d_{\min}$ (up to 23 bits for every configuration) cannot turn one codeword into another, so a decoder that only accepts the received hard decisions when they form a codeword never misses such a pattern.
 - **Soft decoding near WER $10^{-4}$ is not covered by the distance alone.** The channel then flips about 25–290 bits per word, far more than $d_{\min}/2$, so no radius or distance-based acceptance test can certify the output without rejecting almost every correct decode. A union bound for a threshold test needs the full weight spectrum, and the searches give only its lowest few weights, for the smaller codes.
 - **What is measured instead:** at WER $10^{-4}$, each rate-1/2 code had 0 undetected errors in 200,000 failures, an undetected share of failures below $1.5 \times 10^{-5}$ at 95% confidence (CRC-16 passes $2^{-16} \approx 1.53 \times 10^{-5}$). See [Undetected errors](RESULTS.md#undetected-errors-gldpc).
+- **At `(256, 97)` the known spectrum gives an estimate below Monte Carlo's reach:** importance sampling toward all 330 codewords of weight $\le 34$ puts the decoder's undetected rate at about $5.9 \times 10^{-10}$ per word at 3.49 dB, about $6 \times 10^{-6}$ per failure. That is 5× the ML pairwise sum, and three quarters of it comes from the single weight-24 codeword.
 
 ---
 

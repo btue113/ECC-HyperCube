@@ -241,6 +241,20 @@ These are single runs on a desktop (about ±15% on time) and software on both si
 - **This is a measurement of this decoder, not a guarantee.** It holds at these Eb/N0 values for flooding with 50 iterations. The proved distance does not turn into a soft-decision guarantee on its own: near WER `10⁻⁴` the channel flips tens to hundreds of bits per word, far more than `d_min / 2`.
 - **Failed words are far from any codeword.** The number of wrong bits left in a failure peaks at 40 (`n = 512`), 82 (`1024`) and 155 (`2048`). About 0.6% of failures leave 1–11 wrong bits and 1.5–6.6% leave 12–20 (the trapping sets above); none of these can be a codeword, since `d_min ≥ 28`.
 
+**Below what Monte Carlo can reach: importance sampling at `(256, 97)`.** This is the one code whose codewords up to weight 34 are all known (330 of them). For each one, the noise on its support is pushed most of the way toward the wrong codeword, and each sample is reweighted by its likelihood ratio, giving the chance that the decoder converges to that codeword. Adding these up gives the undetected rate from those 330 codewords. The same samples estimate the ML pairwise error, whose exact value is `Q(√w / σ)`; they agree within 1–2% at every point, which checks the sampler. 100,000 samples per codeword, shift 0.9 of the way to the midpoint. Data: [`gldpc_is256.csv`](wer/gldpc_is256.csv), from [`gldpc_is.rs`](../examples/gldpc_is.rs).
+
+| `Eb/N0` | Decoder converges to a wrong codeword (per word) | ± | ML pairwise sum (exact) | Decoder ÷ ML | Weight-24 codeword's share |
+| :---: | :---: | :---: | :---: | :---: | :---: |
+| 3.0 dB | `4.0×10⁻⁹` | 3% | `1.2×10⁻⁹` | 3.3× | 72% |
+| 3.49 dB | `5.9×10⁻¹⁰` | 3% | `1.1×10⁻¹⁰` | 5.2× | 76% |
+| 4.0 dB | `5.2×10⁻¹¹` | 4% | `7.8×10⁻¹²` | 6.8× | 81% |
+| 5.0 dB | `1.6×10⁻¹³` | 3% | `1.7×10⁻¹⁴` | 9.5× | 92% |
+
+*At 5 dB the weight-24 term comes from a separate run of 10⁶ samples (`1.48×10⁻¹³ ± 2%`); the 10⁵-sample row in the CSV has ±19%.*
+
+- **At WER `10⁻⁴` (3.49 dB) this is about `6×10⁻⁶` per failure, 2.6× below CRC-16's `1.53×10⁻⁵`.** That is an estimate, not a bound: codewords above weight 34 are not included. Their terms are shrinking (weights 28, 30, 32 and 34 together add 24% at 3.49 dB), but more slowly at 3.0 dB.
+- **The decoder lands on wrong codewords 3–10× more often than ML would, and the gap grows with Eb/N0.** It is not ML, so it sometimes settles on the weight-24 codeword even when the sent word is closer. From 4 to 5 dB its rate falls as if that codeword were at distance about 22.5 instead of 24. The single weight-24 codeword is most of the undetected rate at high Eb/N0, so a code without it would gain the most here.
+
 ### Minimum distance (GLDPC)
 
 Every `HypercubeGldpc` configuration has even Hamming weights and proved **$d_{\min} \ge 24$** ([`DISTANCE.md`](DISTANCE.md), checked by `cargo test d_min_at_least_24`). Exhaustive codeword searches (subset-nullspace enumeration in [`gldpc_distance.rs`](../examples/gldpc_distance.rs) and branch-and-bound in [`gldpc_codeword_search.rs`](../examples/gldpc_codeword_search.rs), which agree where both run) establish:
@@ -563,6 +577,9 @@ $E/gldpc_floor 1024 2.75,3.0,3.25 300000000 50                           # and 5
 
 # Undetected errors: 200,000 failures per code at WER 1e-4 (~1 h, ~3 h and ~7 h on 8 cores)
 $E/gldpc_floor 512 2.95 100000000000 200000                              # and 1024 2.45; 2048 2.08 -> docs/wer/gldpc_undetected.csv
+# Importance sampling toward every codeword of weight <= 34 at (256, 97) (~20 min on 8 cores)
+$E/gldpc_distance search 3/8 256 34 target/cw256.txt
+$E/gldpc_is 256 3/8 target/cw256.txt 3.0,3.49,4.0,5.0 100000 0.9            # docs/wer/gldpc_is256.csv
 
 # Floor trapping-set structures: gldpc_traps <n> <db> <max_words> <max_fails> [max_weight] [llr_file]  (~1.5 h on 8 cores)
 mkdir -p target/traps

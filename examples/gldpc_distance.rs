@@ -13,10 +13,11 @@
 //!   exhaustive `2^k` brute-force enumeration: `n = 32` two-sided `RM(2, 4)` and
 //!   `RM(2, 4) × RM(3, 5)` codes at every weight, and random `n = 64` `RM(2, 4)` codes with four
 //!   A-cubes, where the search spans many A-cube subsets.
-//! - `search <3/8|1/2> <n> <max_weight>`: parallel exact enumeration of all nonzero codewords
+//! - `search <3/8|1/2> <n> <max_weight> [codeword_file]`: parallel exact enumeration of all nonzero codewords
 //!   of weight `<= max_weight` by reducing the Group-B parity-check matrix over every
 //!   `r = floor(max_weight / 4)`-subset of Group-A `RM(2, 4)` bases (11 free dimensions per
-//!   active A-cube).
+//!   active A-cube). With `codeword_file`, every codeword found is written there, one support
+//!   (bit indices) per line, for `gldpc_is`.
 use ecc_hypercube::{GldpcRate, HypercubeGldpc};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -627,7 +628,7 @@ fn main() {
         "prove24" => run_prove24(),
         "selftest" => run_selftest(),
         "search" => {
-            let rate = match args.get(1).expect("usage: search <3/8|1/2> <n> <max_w>").as_str() {
+            let rate = match args.get(1).expect("usage: search <3/8|1/2> <n> <max_w> [codeword_file]").as_str() {
                 "3/8" => GldpcRate::Rate3_8,
                 "1/2" => GldpcRate::Rate1_2,
                 other => panic!("unknown rate {other}"),
@@ -662,6 +663,21 @@ fn main() {
             };
             for cw in &found {
                 assert!(code.is_valid_codeword(&to_bits(cw)), "enumerated word is not a codeword");
+            }
+            // Optional 5th argument: write every codeword found, one support per line.
+            if let Some(path) = args.get(4) {
+                let mut out = String::new();
+                for cw in &found {
+                    let support: Vec<String> = to_bits(cw)
+                        .iter()
+                        .enumerate()
+                        .filter(|&(_, &b)| b)
+                        .map(|(i, _)| i.to_string())
+                        .collect();
+                    out.push_str(&support.join(" "));
+                    out.push('\n');
+                }
+                std::fs::write(path, out).expect("cannot write codeword file");
             }
             let weight = |cw: &Vec<(u16, u16)>| cw.iter().map(|&(_, m)| m.count_ones()).sum::<u32>();
             if let Some(cw) = found.iter().min_by_key(|cw| weight(cw)) {
