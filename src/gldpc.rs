@@ -80,52 +80,6 @@ impl GldpcScratch {
     }
 }
 
-/// Most rescue attempts [`HypercubeGldpc::decode_with_rescue_into_scratch`] makes per block.
-const RESCUE_MAX: usize = 64;
-
-/// The `cap` least reliable distinct bits offered so far, sorted by `|LLR|` (fixed size, no heap).
-struct RescueCandidates {
-    bit: [u32; RESCUE_MAX],
-    mag: [f32; RESCUE_MAX],
-    pin: [f32; RESCUE_MAX],
-    len: usize,
-    cap: usize,
-}
-
-impl RescueCandidates {
-    fn new(cap: usize) -> Self {
-        Self {
-            bit: [0; RESCUE_MAX],
-            mag: [0.0; RESCUE_MAX],
-            pin: [0.0; RESCUE_MAX],
-            len: 0,
-            cap,
-        }
-    }
-
-    fn offer(&mut self, bit: usize, mag: f32) {
-        if self.cap == 0 || (self.len == self.cap && mag >= self.mag[self.len - 1]) {
-            return;
-        }
-        if self.bit[..self.len].contains(&(bit as u32)) {
-            return;
-        }
-        let mut j = if self.len < self.cap {
-            self.len += 1;
-            self.len - 1
-        } else {
-            self.cap - 1
-        };
-        while j > 0 && self.mag[j - 1] > mag {
-            self.bit[j] = self.bit[j - 1];
-            self.mag[j] = self.mag[j - 1];
-            j -= 1;
-        }
-        self.bit[j] = bit as u32;
-        self.mag[j] = mag;
-    }
-}
-
 /// Hypercube GLDPC code with systematic GF(2) encoding and Hartmann-Rudolph FWHT decoding.
 #[derive(Debug, Clone)]
 pub struct HypercubeGldpc {
@@ -733,90 +687,6 @@ impl HypercubeGldpc {
         Ok(self.run_bp_from_t_ch(max_iters, scratch))
     }
 
-    /// Like [`decode_into_scratch`](Self::decode_into_scratch), but if belief propagation does not
-    /// converge, retries with one bit pinned: up to `attempts` (at most 64) re-decodes of
-    /// `attempt_iters` iterations each, stopping at the first that converges. Returns
-    /// `(half_iters, converged)` with `half_iters` summed over every decode.
-    ///
-    /// The candidates are the bits of the components the failed decision leaves unsatisfied,
-    /// least reliable channel LLR first; each attempt pins one of them hard to the opposite of
-    /// the failed decision (a Chase-style search, Chase 1972, over BP). Floor failures leave a few
-    /// wrong bits that BP cannot move; pinning one is usually enough to free the rest.
-    ///
-    /// It only runs on blocks plain decoding fails on, so the average time barely changes, but
-    /// the worst case (pure noise, or a block it cannot fix) grows to `max_iters + attempts ×
-    /// attempt_iters` iterations. A converged result still satisfies every check, so failures
-    /// stay detected; whether a rescue lands on a wrong codeword is measured in
-    /// `docs/RESULTS.md` ("Error floor"). Without convergence the bits in `scratch` are those of
-    /// the last attempt.
-    pub fn decode_with_rescue_into_scratch(
-        &self,
-        llrs: &[f32],
-        max_iters: usize,
-        attempts: usize,
-        attempt_iters: usize,
-        scratch: &mut GldpcScratch,
-    ) -> Result<(usize, bool), Error> {
-        let (mut half_iters, converged) = self.decode_into_scratch(llrs, max_iters, scratch)?;
-        if converged || attempts == 0 || attempt_iters == 0 {
-            return Ok((half_iters, converged));
-        }
-        let mut cand = RescueCandidates::new(attempts.min(RESCUE_MAX));
-        for a in 0..(self.n / 16) {
-            let base = a * 16;
-            let mut bits = 0u32;
-            for i in 0..16 {
-                bits |= (scratch.t_tot[base + i].to_bits() >> 31) << i;
-            }
-            if !is_valid_ehamming16(bits) {
-                for i in 0..16 {
-                    cand.offer(base + i, llrs[base + i].abs());
-                }
-            }
-        }
-        let cube = match self.rate {
-            GldpcRate::Rate3_8 => 16,
-            GldpcRate::Rate1_2 => 32,
-        };
-        for b in 0..(self.n / cube) {
-            let slots = &self.perm[b * cube..(b + 1) * cube];
-            let mut bits = 0u32;
-            for (i, &p) in slots.iter().enumerate() {
-                bits |= (scratch.t_tot[p].to_bits() >> 31) << i;
-            }
-            let ok = if cube == 16 {
-                is_valid_ehamming16(bits)
-            } else {
-                is_valid_ehamming32(bits)
-            };
-            if !ok {
-                for &p in slots {
-                    cand.offer(p, llrs[p].abs());
-                }
-            }
-        }
-        // pin direction from the failed decision: bit 1 (t < 0) is pinned towards 0 (t -> +1)
-        for j in 0..cand.len {
-            cand.pin[j] = if scratch.bit(cand.bit[j] as usize) {
-                1.0
-            } else {
-                -1.0
-            };
-        }
-        for j in 0..cand.len {
-            let i = cand.bit[j] as usize;
-            let original = scratch.t_ch[i];
-            scratch.t_ch[i] = clamp_t(cand.pin[j]);
-            let (h, ok) = self.run_bp_from_t_ch(attempt_iters, scratch);
-            scratch.t_ch[i] = original;
-            half_iters += h;
-            if ok {
-                return Ok((half_iters, true));
-            }
-        }
-        Ok((half_iters, false))
-    }
-
     fn run_bp_from_t_ch(&self, max_iters: usize, scratch: &mut GldpcScratch) -> (usize, bool) {
         if max_iters == 0 {
             // no iterations: the decision is the channel's (same sign convention), not the
@@ -1226,46 +1096,6 @@ mod tests {
     }
 
     #[test]
-    fn rescue_frees_stuck_blocks_and_keeps_detection() {
-        let mut rng = XorShift64(0x7E5C_0E00_0000_0001);
-        let (n, db) = (512, 2.25f64);
-        let code = HypercubeGldpc::new(n, GldpcRate::Rate1_2).unwrap();
-        let r = code.message_len() as f64 / n as f64;
-        let sigma = (1.0 / (2.0 * r * 10f64.powf(db / 10.0))).sqrt();
-        let scale = (2.0 / (sigma * sigma)) as f32;
-        let (mut plain, mut rescue) = (code.scratch(), code.scratch());
-        let mut llrs = vec![0.0f32; n];
-        let (mut failed, mut fixed) = (0, 0);
-        for _ in 0..1500 {
-            let msg: Bits = (0..code.message_len()).map(|_| (rng.next() & 1) != 0).collect();
-            let cw = code.encode(&msg).unwrap();
-            for (dst, &bit) in llrs.iter_mut().zip(&cw) {
-                let tx = if bit { 1.0 } else { -1.0 };
-                *dst = scale * (tx + sigma * gaussian(&mut rng)) as f32;
-            }
-            let (h0, c0) = code.decode_into_scratch(&llrs, 50, &mut plain).unwrap();
-            let (h, c) = code
-                .decode_with_rescue_into_scratch(&llrs, 50, 16, 20, &mut rescue)
-                .unwrap();
-            let out: Bits = (0..n).map(|i| rescue.bit(i)).collect();
-            assert_eq!(c, code.is_valid_codeword(&out));
-            assert!(h <= 2 * (50 + 16 * 20));
-            if c0 {
-                // converged blocks are untouched
-                assert!(c && h == h0);
-                assert!((0..n).all(|i| plain.bit(i) == rescue.bit(i)));
-            } else {
-                failed += 1;
-                fixed += (c && out == cw) as usize;
-            }
-        }
-        assert!(failed >= 5, "too few plain failures to test: {failed}");
-        // in the waterfall (here) it frees fewer blocks than in the floor, where most stuck
-        // blocks are a few wrong bits deep
-        assert!(4 * fixed >= failed, "rescued {fixed} of {failed}");
-    }
-
-    #[test]
     fn zero_iterations_decide_from_the_channel() {
         let code = HypercubeGldpc::new(512, GldpcRate::Rate1_2).unwrap();
         let mut scratch = code.scratch();
@@ -1274,39 +1104,157 @@ mod tests {
         code.decode_into_scratch(&ones, 50, &mut scratch).unwrap();
         let mut llrs = vec![-3.0f32; 512];
         llrs[7] = 1.0; // one wrong bit: not a codeword, so decoding would start
-        for (iters, attempts, attempt_iters) in [(0, 0, 0), (0, 4, 0), (0, 4, 10), (50, 4, 0)] {
-            let (h, _) = code
-                .decode_with_rescue_into_scratch(&llrs, iters, attempts, attempt_iters, &mut scratch)
-                .unwrap();
-            if iters == 0 && attempt_iters == 0 {
-                assert_eq!(h, 0);
-                assert!((0..512).all(|i| scratch.bit(i) == (i == 7)));
-            }
-            if iters == 50 {
-                assert_eq!(h, code.decode_into_scratch(&llrs, 50, &mut code.scratch()).unwrap().0);
-            }
-        }
+        let (h, c) = code.decode_into_scratch(&llrs, 0, &mut scratch).unwrap();
+        assert_eq!(h, 0);
+        assert!(!c);
+        assert!((0..512).all(|i| scratch.bit(i) == (i == 7)));
     }
 
     #[test]
-    fn rescue_rejects_pure_noise() {
-        let mut rng = XorShift64(0x0B5E_55ED_0000_0002);
-        let n = 512;
-        let code = HypercubeGldpc::new(n, GldpcRate::Rate1_2).unwrap();
-        let r = code.message_len() as f64 / n as f64;
-        let sigma = (1.0 / (2.0 * r * 10f64.powf(3.0 / 10.0))).sqrt();
-        let scale = (2.0 / (sigma * sigma)) as f32;
-        let mut scratch = code.scratch();
-        let mut llrs = vec![0.0f32; n];
-        for _ in 0..40 {
-            for slot in llrs.iter_mut() {
-                *slot = scale * ((sigma * gaussian(&mut rng)) as f32);
+    fn d_min_at_least_24_for_all_standard_codes() {
+        use alloc::collections::{BTreeMap, BTreeSet};
+
+        let cases = [
+            (256, GldpcRate::Rate3_8),
+            (512, GldpcRate::Rate3_8),
+            (1024, GldpcRate::Rate3_8),
+            (2048, GldpcRate::Rate3_8),
+            (512, GldpcRate::Rate1_2),
+            (1024, GldpcRate::Rate1_2),
+            (2048, GldpcRate::Rate1_2),
+        ];
+
+        for &(n, rate) in &cases {
+            let code = HypercubeGldpc::new(n, rate).unwrap();
+            let na = n / 16;
+            let deg_b = match rate {
+                GldpcRate::Rate3_8 => 16usize,
+                GldpcRate::Rate1_2 => 32usize,
+            };
+            let nb = n / deg_b;
+            let perm = code.group_b_order();
+
+            // `a_x[a * nb + b]` stores local Group-A slot `x` if `(a, b)` is an edge, else `u8::MAX`.
+            let mut a_x = vec![u8::MAX; na * nb];
+            let mut quad_to_bs: BTreeMap<[u16; 4], Vec<u16>> = BTreeMap::new();
+
+            for b in 0..nb {
+                let mut y_to_a = [0u16; 32];
+                let mut seen_a = BTreeSet::new();
+                for y in 0..deg_b {
+                    let bit = perm[b * deg_b + y];
+                    let a = bit / 16;
+                    let x = (bit % 16) as u8;
+                    assert!(seen_a.insert(a), "duplicate A-cube in B-cube {b}");
+                    y_to_a[y] = a as u16;
+                    a_x[a * nb + b] = x;
+                }
+                for u in 0..deg_b {
+                    for v in (u + 1)..deg_b {
+                        for w in (v + 1)..deg_b {
+                            let z = u ^ v ^ w;
+                            if z > w {
+                                let mut q = [y_to_a[u], y_to_a[v], y_to_a[w], y_to_a[z]];
+                                q.sort_unstable();
+                                quad_to_bs.entry(q).or_default().push(b as u16);
+                            }
+                        }
+                    }
+                }
             }
-            let (h, c) = code
-                .decode_with_rescue_into_scratch(&llrs, 50, 16, 20, &mut scratch)
-                .unwrap();
-            assert!(!c, "pure noise accepted after rescue");
-            assert_eq!(h, 2 * (50 + 16 * 20));
+
+            // Theorem 1 eliminates w < 16, odd weights, w = 18, and w = 22.
+            // Exhaustively verify zero K_{4,4} (w = 16) codewords.
+            for (q, bs) in &quad_to_bs {
+                if bs.len() < 4 {
+                    continue;
+                }
+                let mut pair_map: BTreeMap<[u8; 4], Vec<(usize, usize)>> = BTreeMap::new();
+                for (i, &bi_u16) in bs.iter().enumerate() {
+                    let bi = bi_u16 as usize;
+                    for (j, &bj_u16) in bs.iter().enumerate().skip(i + 1) {
+                        let bj = bj_u16 as usize;
+                        let key = [
+                            a_x[q[0] as usize * nb + bi] ^ a_x[q[0] as usize * nb + bj],
+                            a_x[q[1] as usize * nb + bi] ^ a_x[q[1] as usize * nb + bj],
+                            a_x[q[2] as usize * nb + bi] ^ a_x[q[2] as usize * nb + bj],
+                            a_x[q[3] as usize * nb + bi] ^ a_x[q[3] as usize * nb + bj],
+                        ];
+                        if let Some(prev) = pair_map.get(&key) {
+                            for &(pi, pj) in prev {
+                                assert!(
+                                    pi == i || pi == j || pj == i || pj == j,
+                                    "found w=16 codeword in ({n}, {rate:?})"
+                                );
+                            }
+                        }
+                        pair_map.entry(key).or_default().push((i, j));
+                    }
+                }
+            }
+
+            // Exhaustively verify zero K_{5,5} \ M_5 (w = 20) codewords.
+            let mut triple_to_ext: BTreeMap<[u16; 3], Vec<u16>> = BTreeMap::new();
+            for &q in quad_to_bs.keys() {
+                triple_to_ext.entry([q[0], q[1], q[2]]).or_default().push(q[3]);
+            }
+            for ([a0, a1, a2], mut exts) in triple_to_ext {
+                if exts.len() < 2 {
+                    continue;
+                }
+                exts.sort_unstable();
+                for (i, &a3) in exts.iter().enumerate() {
+                    for &a4 in exts.iter().skip(i + 1) {
+                        let q4 = [a0, a1, a2, a3];
+                        let q3 = [a0, a1, a2, a4];
+                        let Some(bs0) = quad_to_bs.get(&[a1, a2, a3, a4]) else { continue };
+                        let Some(bs1) = quad_to_bs.get(&[a0, a2, a3, a4]) else { continue };
+                        let Some(bs2) = quad_to_bs.get(&[a0, a1, a3, a4]) else { continue };
+                        let Some(bs3) = quad_to_bs.get(&q3) else { continue };
+                        let Some(bs4) = quad_to_bs.get(&q4) else { continue };
+                        for &b0 in bs0 {
+                            for &b1 in bs1 {
+                                if b1 == b0 { continue; }
+                                for &b2 in bs2 {
+                                    if b2 == b0 || b2 == b1 { continue; }
+                                    for &b3 in bs3 {
+                                        if b3 == b0 || b3 == b1 || b3 == b2 { continue; }
+                                        let ax4 = a4 as usize * nb;
+                                        if (a_x[ax4 + b0 as usize]
+                                            ^ a_x[ax4 + b1 as usize]
+                                            ^ a_x[ax4 + b2 as usize]
+                                            ^ a_x[ax4 + b3 as usize])
+                                            != 0
+                                        {
+                                            continue;
+                                        }
+                                        for &b4 in bs4 {
+                                            if b4 == b0 || b4 == b1 || b4 == b2 || b4 == b3 {
+                                                continue;
+                                            }
+                                            let ok = |a: u16, bs: [u16; 4]| -> bool {
+                                                let base = a as usize * nb;
+                                                (a_x[base + bs[0] as usize]
+                                                    ^ a_x[base + bs[1] as usize]
+                                                    ^ a_x[base + bs[2] as usize]
+                                                    ^ a_x[base + bs[3] as usize])
+                                                    == 0
+                                            };
+                                            assert!(
+                                                !(ok(a0, [b1, b2, b3, b4])
+                                                    && ok(a1, [b0, b2, b3, b4])
+                                                    && ok(a2, [b0, b1, b3, b4])
+                                                    && ok(a3, [b0, b1, b2, b4])),
+                                                "found w=20 codeword in ({n}, {rate:?})"
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

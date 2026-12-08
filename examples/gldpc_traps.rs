@@ -10,9 +10,7 @@
 //! Each failure with at most `max_weight` wrong bits (default: any) prints one line:
 //! `converged wrong_bits b0 b1 ...`, the positions sorted. A final `# words fails` line closes
 //! the file. `scripts/gldpc_traps.py` groups the lines into structures. With `llr_file`, the
-//! received LLRs of each printed failure are appended to it (`n` little-endian `f32`, same order),
-//! so post-processing can be replayed on exactly these blocks: it only runs on blocks BP fails,
-//! so the WER with it is `(failures not rescued) / words` over the same stream.
+//! received LLRs of each printed failure are appended to it (`n` little-endian `f32`, same order).
 use ecc_hypercube::{GldpcRate, HypercubeGldpc};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::Mutex;

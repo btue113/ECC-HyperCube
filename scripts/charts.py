@@ -565,13 +565,11 @@ def gldpc_floor():
     """GLDPC WER down to the error floor region: wer.csv plus long runs at high Eb/N0 (gldpc_floor.csv)."""
     wer = [d for d in rows("wer.csv") if d["series"].startswith("GLDPC")]
     floor = rows("gldpc_floor.csv")
-    rescue = [d for d in rows("gldpc_rescue.csv") if d["source"] == "awgn"]
     fig = simple_figure(["n = 512, 1024, 2048, rate ½"], "Hypercube GLDPC at low error rates: looking for an error floor",
                         "Filled: measured word error rate. Open: no error in that many words, plotted at the 95% upper "
                         "bound 3 / words. Dashed grey: finite-length limits.<br>Long runs: up to 3×10⁸ words per point, "
                         f"{floor_words(floor) / 1e9:.2f}×10⁹ in all; {sum(int(d['undetected']) for d in floor)} "
-                        "undetected errors (every failure ended unconverged).<br>Dotted: the same with rescue (up to 16 re-decodes "
-                        "with one bit pinned), replayed on every failure of separate runs; open: none left.", height=700)
+                        "undetected errors (every failure ended unconverged).", height=700)
     colors = {512: "#2a78d6", 1024: "#6250d6", 2048: "#c23b6e"}
     seen = set()
     for n in (512, 1024, 2048):
@@ -590,18 +588,6 @@ def gldpc_floor():
                 hovertemplate=(f"<b>GLDPC n = {n}</b><br>%{{x:.2f}} dB: WER %{{y:.2e}}<br>%{{customdata[0]}} errors "
                                "(%{customdata[2]} undetected) in %{customdata[1]:,} words<extra></extra>"),
             ), row=1, col=1)
-        res = sorted((float(d["ebn0"]), int(d["errors"]), int(d["words"]), int(d["undetected"]), int(d["plain_errors"]))
-                     for d in rescue if int(d["n"]) == n and d["attempts"] == "16")
-        fig.add_trace(go.Scatter(
-            x=[p[0] for p in res], y=[max(p[1], 3) / p[2] for p in res], mode="lines+markers",
-            name=f"n = {n} + rescue (16 × 20 it.)", legendgroup=str(n),
-            line=dict(color=colors[n], width=2, dash="dot"),
-            marker=dict(size=10, symbol=["diamond" if p[1] else "diamond-open" for p in res], color=colors[n]),
-            customdata=[[p[1], p[2], p[3], p[4]] for p in res],
-            hovertemplate=(f"<b>GLDPC n = {n} + rescue</b><br>%{{x:.2f}} dB: WER %{{y:.2e}}<br>%{{customdata[0]}} errors "
-                           "left of %{customdata[3]} (%{customdata[2]} undetected) in %{customdata[1]:,} words"
-                           "<extra></extra>"),
-        ), row=1, col=1)
         k = n // 2 + 1
         lx = [x / 20 for x in range(10, 80)]
         add_limit(fig, 1, 1, f"({n}, {k})", lx, [awgn_limit(n, k, x) for x in lx], seen)

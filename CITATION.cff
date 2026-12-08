@@ -9,8 +9,8 @@ abstract: >-
   soft-decision list decoding, and allocation-free automorphism-ensemble
   decoding with maximum-likelihood certificates for early stopping;
   generalized LDPC codes built from extended-Hamming hypercube checks with
-  exact Hartmann–Rudolph component decoding, blind LLR scaling and opt-in
-  rescue of blocks stuck in trapping sets; and cyclic Euclidean-geometry
+  exact Hartmann–Rudolph component decoding, blind LLR scaling and a
+  proved minimum distance of at least 24; and cyclic Euclidean-geometry
   codes with hard-decision majority-logic decoding.
 authors:
   - family-names: Bui

@@ -57,6 +57,8 @@ The strongest systems code here, against polar.
 
 - **Fastest at p99.9 from `n = 512` up:** 15 / 46 / 107 µs, against 39 / 68 / 126 µs for `SCL8` and 69 / 62 / 127 µs for `ASCL128`. On average it is 2.7–6.1× faster than `SCL8`. `ASCL128` is still faster on average (3.9–14 µs).
 - **Detection without a CRC:** 0 wrong answers passed as valid in 1.17×10⁹ words (down to WER `2.3×10⁻⁸`), and 0 of 10,000 pure-noise blocks accepted.
+- **Minimum distance** ([`DISTANCE.md`](DISTANCE.md)): `d_min ≥ 24` (and even) proved for all seven codes in CI, with exact `d_min = 24` at `(256, 97)`, `44` at `(512, 193)` and `28` at `(512, 257)`; exhaustive search gives `≥ 34` at `(1024, 385)` and `(2048, 769)`, `≥ 32` at `(1024, 513)` and `≥ 30` at `(2048, 1025)`.
+- **Iteration budget** ([`gldpc_iters.csv`](wer/gldpc_iters.csv)): near WER `10⁻⁴`, decoding converges in `1.44–4.47` full iterations on average (`p99.9` = `5–11` full iterations across all seven codes).
 - **Embedded fit:**
   - 0 allocations per decode.
   - 8 / 16 / 32 KB of scratch, plus 27 / 70 / 205 KB of tables.
@@ -66,8 +68,7 @@ The strongest systems code here, against polar.
 - **Error floor** ([details](RESULTS.md#error-floor-gldpc)):
   - The slope flattens below about `10⁻⁶`, which puts a floor near `10⁻⁷`–`10⁻⁸`.
   - Floor failures leave 11–20 wrong bits and never converge: near-codewords where most touched components hold a weight-4 local codeword and about 4 are left unsatisfied. At `n = 512` and `1024` no structure recurs. At `n = 2048` one (12, 4) trapping set, repeated at every shift of the wiring, accounts for about a fifth of the failures.
-  - Every failure is detected, so retransmission handles them.
-  - Without retransmission, the opt-in rescue (`decode_with_rescue_into_scratch`: up to 16 re-decodes, each with one suspect bit pinned) frees 379 of 380 floor-type failures, with no wrong codeword and no noise block accepted. That lowers the WER 7–11× near `10⁻⁶` and 21× or more deeper in the floor. The price is a 7× longer worst case (3.8 ms at `n = 2048`).
+  - Every failure is detected, so retransmission handles them. Single-bit pinning retry post-processing was removed to keep the crate clear of patent-flagged decoding techniques.
 - **Noise estimate: needed on its own, not with `LlrScaleEstimator`** ([details](RESULTS.md#wrong-noise-estimate)):
   - Decoding the LLRs as given, it needs `σ²` within about ±3 dB: at ±3 dB the WER `10⁻⁴` point moves by +0.13 to +0.43 dB, and at 6 dB off by +1.4 dB (over-confident) or +2.3 dB (under-confident). There are no silent errors at any mismatch.
   - Rescaling the LLRs first with `LlrScaleEstimator` (moments of the received block; opt-in) removes the dependence: every mismatch from −6 to +6 dB decodes as well as the exact `σ²`.
@@ -78,7 +79,7 @@ The strongest systems code here, against polar.
   - Against sum-product + CRC-16, GLDPC is 0.15–0.37 dB behind at `n ≥ 1024`, even at 512 and ahead at 256; that decoder is 19–25× slower in AFF3CT.
   - Without any CRC, LDPC is better by 0.01–0.16 dB (min-sum) or 0.25–0.45 dB (sum-product), with undetected errors.
   - LDPC min-sum has the shorter worst case (20 iterations against GLDPC's 50).
-  - At low error rates the order turns: LDPC sum-product at `(2048, 1025)` stalls near `10⁻⁶` (`7×10⁻⁷` at 2.5 dB, 13 of 14 errors passing every check), where GLDPC is at `5.7×10⁻⁷` and still falling, every failure detected (with the rescue, 0 of 60 failures left in 1.2×10⁸ words).
+  - At low error rates the order turns: LDPC sum-product at `(2048, 1025)` stalls near `10⁻⁶` (`7×10⁻⁷` at 2.5 dB, 13 of 14 errors passing every check), where GLDPC is at `5.7×10⁻⁷` and still falling, every failure detected.
 
 ## 2. RM ensemble (n = 128, 256)
 
@@ -126,4 +127,4 @@ An affine-line LDPC code on the `8 × 8 × 8` cube over `GF(8)`, removed before 
 1. **Blind noise-scale estimate for `HypercubeGldpc`: done.** `LlrScaleEstimator` (M2M4 moments; Pauluzzi & Beaulieu, 2000) removes the ±6 dB losses and costs nothing when tracked over recent blocks.
 2. **Zero-allocation RM decoding: done.** Profiling showed the allocations came from per-decode working buffers and from the random relabelling matrices (most of the 1,388 at `n = 512`); both now live in `RmScratch`, decisions are bit-identical, and `tests/zero_alloc.rs` guards it.
 3. **An LDPC baseline: done.** 5G NR LDPC at every GLDPC `(n, k)`, with and without CRC-16, under two AFF3CT decoders (above).
-4. **The GLDPC floor: done.** The stuck bits form many different near-codewords at `n = 512` and `1024`, plus one recurring (12, 4) set at `n = 2048`. Post-processing (pin one suspect bit, decode again) removes nearly all floor failures without silent errors, at the cost of the worst case. An interleaver that breaks the `n = 2048` set remains possible, but it changes the code and would not help the shorter lengths.
+4. **The GLDPC floor: done.** The stuck bits form many different near-codewords at `n = 512` and `1024`, plus one recurring (12, 4) set at `n = 2048`, and every failure is detected. Single-bit pinning post-processing was removed under the crate's unpatented-techniques policy. An interleaver that breaks the `n = 2048` set remains possible, but it changes the code and would not help the shorter lengths.

@@ -134,23 +134,6 @@ fn gldpc_decode_into_scratch_allocates_nothing() {
         }
     });
     assert_eq!(n, 0);
-    // the rescue path too: pure noise never converges, so every attempt runs
-    let mut state = 0x9E37_79B9_7F4A_7C15u64;
-    let noise: Vec<f32> = (0..code.codeword_len())
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            (state >> 40) as f32 / (1u64 << 23) as f32 * 8.0 - 4.0
-        })
-        .collect();
-    let n = allocations(|| {
-        for y in ys.iter().chain([&noise]) {
-            code.decode_with_rescue_into_scratch(y, 50, 64, 5, &mut scratch)
-                .unwrap();
-        }
-    });
-    assert_eq!(n, 0);
 }
 
 #[test]
