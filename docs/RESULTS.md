@@ -121,7 +121,7 @@ At `n` = 512–2048 the codes deployed for data are LDPC, so `HypercubeGldpc` is
 
 *[Interactive version](https://btue113.github.io/ECC-HyperCube/wer/nr_ldpc.html). The 5G NR code for each `(n, k)`: base graph 2, the smallest lifting size `Z` with `Kb·Z ≥ k`, filler bits, the first `2Z` systematic bits punctured, and `n` bits taken from the circular buffer (redundancy version 0), written as one parity-check matrix by [`scripts/nr_ldpc.py`](../scripts/nr_ldpc.py). The script downloads TS 38.212 from the 3GPP archive at run time and checks that every code has dimension exactly `k`. Decoders: AFF3CT's layered sum-product (50 iterations) and layered normalized min-sum (factor 0.75, 20 iterations, the kind 5G hardware runs), one frame at a time, through [`scripts/aff3ct_ldpc`](../scripts/aff3ct_ldpc/main.cpp), which agrees with AFF3CT's own simulator on its WiMAX (576, 288) code within noise. All-zero codewords (exact for these symmetric decoders), ~100 errors per point. Data: [`nr_ldpc.csv`](wer/nr_ldpc.csv), [`nr_ldpc_timing.csv`](wer/nr_ldpc_timing.csv).*
 
-An LDPC syndrome check passes some wrong codewords as valid: here 0.2–6.6% of min-sum errors and 3–22% of sum-product errors. GLDPC passed none (0 in 1.17×10⁹ words). 5G therefore attaches a CRC, CRC-16 at these sizes, which costs payload. So LDPC is shown both ways: carrying the payload alone, and carrying the payload plus CRC-16 inside the same `n`. A CRC of 16 bits lets through about 1 in 65,000 of the wrong codewords that reach it, so the CRC rows have no undetected errors to speak of.
+An LDPC syndrome check passes some wrong codewords as valid: here 0.2–6.6% of min-sum errors and 3–22% of sum-product errors. GLDPC passed none: 0 in 1.17×10⁹ words in the floor runs, and 0 in 600,000 failures at WER `10⁻⁴` ([below](#undetected-errors-gldpc)). 5G therefore attaches a CRC, CRC-16 at these sizes, which costs payload. So LDPC is shown both ways: carrying the payload alone, and carrying the payload plus CRC-16 inside the same `n`. A CRC of 16 bits lets through about 1 in 65,000 of the wrong codewords that reach it, so the CRC rows have no undetected errors to speak of.
 
 **Eb/N0 that GLDPC needs at WER `10⁻⁴` minus what 5G NR LDPC needs** (positive: LDPC is better; ±0.05 dB is noise):
 
@@ -226,6 +226,20 @@ These are single runs on a desktop (about ±15% on time) and software on both si
 - **At `n = 2048` one structure recurs:** 37 of 210 failures (13 of 60 at 2.5 dB) are the same (12, 4) trapping set. Four Group-A cubes at offsets `{a, a+24, a+25, a+49}` (mod 128) each hold 3 wrong bits, and three Group-B cubes each hold 4. The Group-B wiring `a = 2b + step(s)` is the same for every `b`, so this set exists at every shift; some exact position sets occur 2–3 times. An interleaver that varies with `b` could break it, but that changes the code and needs every GLDPC result re-measured, and it would not touch the `n = 512` and `1024` floors.
 
 **Post-processing note.** All floor failures are detected (`converged = false`), so retransmission handles them cleanly. A single-bit pinning retry post-processor was previously evaluated and removed to keep the crate strictly clear of patent-flagged decoding techniques.
+
+### Undetected errors (GLDPC)
+
+*Each rate-1/2 code was run at its WER `10⁻⁴` point until it had 200,000 failures, and every failure was checked for a valid but wrong codeword. 5.9×10⁹ words in all. Data: [`gldpc_undetected.csv`](wer/gldpc_undetected.csv), from `examples/gldpc_floor.rs`.*
+
+| `(n, k)` | `Eb/N0` | Words | Failures | Undetected | WER | Undetected per failure (95% upper bound) |
+| :--- | :---: | ---: | ---: | :---: | :---: | :---: |
+| `(512, 257)` | 2.95 dB | 1.89×10⁹ | 200,000 | 0 | `1.06×10⁻⁴` | `< 1.5×10⁻⁵` |
+| `(1024, 513)` | 2.45 dB | 1.92×10⁹ | 200,001 | 0 | `1.04×10⁻⁴` | `< 1.5×10⁻⁵` |
+| `(2048, 1025)` | 2.08 dB | 2.10×10⁹ | 200,000 | 0 | `0.95×10⁻⁴` | `< 1.5×10⁻⁵` |
+
+- **Detection at least as good as CRC-16, without the 16 bits:** with no undetected error in 200,000 failures, the undetected share of failures is below 3/200,000 = 1.5×10⁻⁵ at 95% confidence for each code. A CRC-16 passes 2⁻¹⁶ ≈ 1.53×10⁻⁵ of the wrong words that reach it. Per word, that puts undetected errors below about 1.5×10⁻⁹ at these points.
+- **This is a measurement of this decoder, not a guarantee.** It holds at these Eb/N0 values for flooding with 50 iterations. The proved distance does not turn into a soft-decision guarantee on its own: near WER `10⁻⁴` the channel flips tens to hundreds of bits per word, far more than `d_min / 2`.
+- **Failed words are far from any codeword.** The number of wrong bits left in a failure peaks at 40 (`n = 512`), 82 (`1024`) and 155 (`2048`). About 0.6% of failures leave 1–11 wrong bits and 1.5–6.6% leave 12–20 (the trapping sets above); none of these can be a codeword, since `d_min ≥ 28`.
 
 ### Minimum distance (GLDPC)
 
@@ -546,6 +560,9 @@ $E/ml_bound 3 7 32 8 2,2.5,3,3.5,4                                       # and 4
 
 # Error floor: gldpc_floor <n> <dbs> [max_words] [max_errs]  (~1.5 h on 8 cores)
 $E/gldpc_floor 1024 2.75,3.0,3.25 300000000 50                           # and 512 3.25,3.5,3.75; 2048 2.5,2.75 150000000
+
+# Undetected errors: 200,000 failures per code at WER 1e-4 (~1 h, ~3 h and ~7 h on 8 cores)
+$E/gldpc_floor 512 2.95 100000000000 200000                              # and 1024 2.45; 2048 2.08 -> docs/wer/gldpc_undetected.csv
 
 # Floor trapping-set structures: gldpc_traps <n> <db> <max_words> <max_fails> [max_weight] [llr_file]  (~1.5 h on 8 cores)
 mkdir -p target/traps
