@@ -13,10 +13,29 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/linux" "$TMP/asm"
-curl -sfL -o "$TMP/bch.c" "https://raw.githubusercontent.com/torvalds/linux/$TAG/lib/bch.c"
-curl -sfL -o "$TMP/linux/bch.h" "https://raw.githubusercontent.com/torvalds/linux/$TAG/include/linux/bch.h"
+# fetch <path in the kernel tree> <destination>: kernel.org first, then the GitHub mirror
+fetch() {
+  for url in "https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/plain/$1?h=$TAG" \
+             "https://raw.githubusercontent.com/torvalds/linux/$TAG/$1"; do
+    if curl -sSfL --retry 3 --retry-delay 2 -o "$2" "$url"; then return 0; fi
+    echo "run.sh: could not download $url" >&2
+  done
+  echo "run.sh: giving up on $1 at $TAG" >&2
+  exit 1
+}
+fetch lib/bch.c "$TMP/bch.c"
+fetch include/linux/bch.h "$TMP/linux/bch.h"
 cp "$HERE/compat.h" "$TMP/compat.h"
-for h in types kernel errno init module slab bitops bitrev; do echo '#include "../compat.h"' > "$TMP/linux/$h.h"; done
+for h in types kernel init module slab bitops bitrev; do echo '#include "../compat.h"' > "$TMP/linux/$h.h"; done
+# linux/errno.h is also a real system header on Linux (glibc's <errno.h> includes it), so the
+# shim must hand over to it there, or EINVAL and friends go missing.
+cat > "$TMP/linux/errno.h" <<'H'
+#ifdef __linux__
+#include_next <linux/errno.h>
+#else
+#include "../compat.h"
+#endif
+H
 echo '#include "../compat.h"' > "$TMP/asm/byteorder.h"
 case $(uname -m) in arm64|aarch64) CFLAGS="-O3 -mcpu=native" ;; *) CFLAGS="-O3 -march=native" ;; esac
 cc $CFLAGS -w -I"$TMP" -c "$TMP/bch.c" -o "$TMP/bch.o"

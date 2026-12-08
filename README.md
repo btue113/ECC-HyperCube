@@ -47,9 +47,11 @@ For control messages, telecommands and short packets of up to a few hundred bits
 
 [![Word error rate and single-thread decode time vs. Eb/N0 for the RM ensemble and 5G polar codes at n = 128 and 256](docs/wer/rm_overview.svg)](https://btue113.github.io/ECC-HyperCube/wer/rm_overview.html)
 
-- **Lower error rate:** 0.49–0.61 dB better than 5G polar `SCL8` + CRC-11 and 0.12–0.29 dB better than adaptive `ASCL128` at `n ≤ 256`.
-- **Fast on average:** near WER `10⁻⁴`, 2.1 µs per word at `(128, 64)` and 6.6 µs at `(256, 163)`, 2.6–4.3× faster than `SCL8`.
-- **Slower in the tail:** its p99.9 is 1.3–2.2× `SCL8`'s, which does the same work on every word.
+Two settings, two strengths:
+
+- **Lower error rate (`32×8`):** 0.50–0.60 dB better than 5G polar `SCL8` + CRC-11 and 0.13–0.27 dB better than adaptive `ASCL128` at `(128, 64)` and `(256, 163)`, 0.57–0.58 dB from the finite-length limit.
+- **Fast on average (`8×4`):** near WER `10⁻⁴`, 2.3 µs per word at `(128, 64)` and 6.8 µs at `(256, 163)`, 2.5–4.3× faster than `SCL8`. It still beats `SCL8` on error rate (by 0.58 and 0.18 dB), but beats `ASCL128` only at `(128, 64)` (by 0.11 dB); at `(256, 163)` it is 0.05 dB behind. Best error rate and speed together hold only at `n = 128`.
+- **Slower in the tail (`8×4`):** its p99.9 is 1.3–2.5× `SCL8`'s, which does the same work on every word.
 - **Can prove its answer:** it certifies when no other codeword is closer to what was received.
 - **Trade-offs:** no built-in error detection; `ASCL128` is faster on average; at `n = 512` decoding takes about 0.1 ms on average and over 1 ms at p99.9.
 
@@ -103,7 +105,7 @@ Also measured: [5G NR LDPC at the same `(n, k)`](docs/RESULTS.md#soft-decision-r
 
 ## Background
 
-In 2013, while visualizing Hamming `(7, 4)` on a 3D cube, I generalized the picture to higher-dimensional hypercubes and wrote a C++ decoder ([bomot113/ECC-HyperCube](https://github.com/bomot113/ECC-HyperCube)), unaware that I had found my way back to Reed's 1954 majority-logic decoding of Reed–Muller codes. This crate is a rewrite, tested bit-for-bit against it, built and cross-checked with AI agents (Gemini and Claude). Seen from the hypercube, each idea becomes a picture: halving a cube is the polar butterfly, tilting checks into lines gives the Euclidean-geometry codes, and grouping bits into small cubes two ways gives GLDPC. The blog series [*Error correction on the hypercube*](https://tuebui.com/series/error-correction-on-the-hypercube/) walks through it:
+In 2013, while visualizing Hamming `(7, 4)` on a 3D cube, I generalized the picture to higher-dimensional hypercubes and wrote a C++ decoder ([bomot113/ECC-HyperCube](https://github.com/bomot113/ECC-HyperCube)), unaware that I had found my way back to Reed's 1954 majority-logic decoding of Reed–Muller codes. This crate is a rewrite; its `cubecode` tool reproduces the 2013 program's output exactly on 1,080 test jobs, including words far beyond the error bound, built and cross-checked with AI agents (Gemini and Claude). Seen from the hypercube, each idea becomes a picture: halving a cube is the polar butterfly, tilting checks into lines gives the Euclidean-geometry codes, and grouping bits into small cubes two ways gives GLDPC. The blog series [*Error correction on the hypercube*](https://tuebui.com/series/error-correction-on-the-hypercube/) walks through it:
 
 - [Part 1: Hamming codes](https://tuebui.com/intuitive-information/error-correction-hypercube-part-1/)
 - [Part 2: Reed–Muller codes and majority voting](https://tuebui.com/intuitive-information/error-correction-hypercube-part-2/)
