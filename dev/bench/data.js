@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796702024464,
+  "lastUpdate": 1796774408871,
   "repoUrl": "https://github.com/btue113/ECC-HyperCube",
   "entries": {
     "ecc-hypercube decode time": [
@@ -9456,6 +9456,156 @@ window.BENCHMARK_DATA = {
             "value": 239.478,
             "unit": "us/word",
             "extra": "1080.7% of baseline mean (raw 249.06 vs 23.05 us/word); 6 / 500 word errors; AMD EPYC 9V45 96-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bomot113@gmail.com",
+            "name": "Tue Bui",
+            "username": "btue113"
+          },
+          "committer": {
+            "email": "bomot113@gmail.com",
+            "name": "Tue Bui",
+            "username": "btue113"
+          },
+          "distinct": true,
+          "id": "35e5d21389fae9b09d8839eba0237f0227c26baa",
+          "message": "GLDPC: fix IS total/other-cw accounting, clippy warning, and undetected docs",
+          "timestamp": "2026-12-08T15:50:59-08:00",
+          "tree_id": "d9b30c950ab54b8809ff7f89d10cf6de06ab844e",
+          "url": "https://github.com/btue113/ECC-HyperCube/commit/35e5d21389fae9b09d8839eba0237f0227c26baa"
+        },
+        "date": 1796774408338,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "hard decode (255,163) 7 flips",
+            "value": 9.483,
+            "unit": "us/word",
+            "extra": "99.3% of baseline (raw 11.98 vs 12.09 us/word); 0 / 20000 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "hard decode (255,163) 7 flips p99",
+            "value": 10.398,
+            "unit": "us/word",
+            "extra": "108.9% of baseline mean (raw 13.16 vs 12.09 us/word); 0 / 20000 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "hard decode (255,163) 7 flips max",
+            "value": 11.286,
+            "unit": "us/word",
+            "extra": "118.2% of baseline mean (raw 14.27 vs 12.09 us/word); 0 / 20000 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "hard decode (4095,2510) 31 flips",
+            "value": 612.677,
+            "unit": "us/word",
+            "extra": "102.5% of baseline (raw 796.89 vs 777.62 us/word); 0 / 500 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "hard decode (4095,2510) 31 flips p99",
+            "value": 641.425,
+            "unit": "us/word",
+            "extra": "107.3% of baseline mean (raw 835.57 vs 777.62 us/word); 0 / 500 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "hard decode (4095,2510) 31 flips max",
+            "value": 654.375,
+            "unit": "us/word",
+            "extra": "109.4% of baseline mean (raw 850.95 vs 777.62 us/word); 0 / 500 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(3,7) (128,64) SCL-8 3.0 dB",
+            "value": 7.774,
+            "unit": "us/word",
+            "extra": "48.1% of baseline (raw 9.12 vs 18.94 us/word); 25 / 4000 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(3,7) (128,64) SCL-8 3.0 dB p99",
+            "value": 8.347,
+            "unit": "us/word",
+            "extra": "51.6% of baseline mean (raw 9.78 vs 18.94 us/word); 25 / 4000 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(3,7) (128,64) SCL-8 3.0 dB max",
+            "value": 9.064,
+            "unit": "us/word",
+            "extra": "56.1% of baseline mean (raw 10.62 vs 18.94 us/word); 25 / 4000 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(3,7) (128,64) ensemble 8x8 3.0 dB",
+            "value": 5.952,
+            "unit": "us/word",
+            "extra": "58.6% of baseline (raw 7.08 vs 12.05 us/word); 1 / 4000 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(3,7) (128,64) ensemble 8x8 3.0 dB p99",
+            "value": 26.929,
+            "unit": "us/word",
+            "extra": "265.0% of baseline mean (raw 31.98 vs 12.05 us/word); 1 / 4000 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(3,7) (128,64) ensemble 8x8 3.0 dB max",
+            "value": 59.33,
+            "unit": "us/word",
+            "extra": "584.0% of baseline mean (raw 70.58 vs 12.05 us/word); 1 / 4000 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(4,8) (256,163) ensemble 8x8 3.5 dB",
+            "value": 14.286,
+            "unit": "us/word",
+            "extra": "44.4% of baseline (raw 16.70 vs 37.62 us/word); 0 / 2000 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(4,8) (256,163) ensemble 8x8 3.5 dB p99",
+            "value": 54.094,
+            "unit": "us/word",
+            "extra": "168.1% of baseline mean (raw 63.06 vs 37.62 us/word); 0 / 2000 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(4,8) (256,163) ensemble 8x8 3.5 dB max",
+            "value": 142.948,
+            "unit": "us/word",
+            "extra": "444.4% of baseline mean (raw 167.07 vs 37.62 us/word); 0 / 2000 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(4,9) (512,256) ensemble 4x16 3.0 dB",
+            "value": 97.201,
+            "unit": "us/word",
+            "extra": "50.2% of baseline (raw 116.89 vs 233.33 us/word); 1 / 500 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(4,9) (512,256) ensemble 4x16 3.0 dB p99",
+            "value": 528.213,
+            "unit": "us/word",
+            "extra": "272.7% of baseline mean (raw 636.44 vs 233.33 us/word); 1 / 500 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(4,9) (512,256) ensemble 4x16 3.0 dB max",
+            "value": 579.293,
+            "unit": "us/word",
+            "extra": "299.1% of baseline mean (raw 697.37 vs 233.33 us/word); 1 / 500 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "GLDPC (1024,513) 2.0 dB",
+            "value": 21.653,
+            "unit": "us/word",
+            "extra": "97.7% of baseline (raw 29.28 vs 29.96 us/word); 6 / 500 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "GLDPC (1024,513) 2.0 dB p99",
+            "value": 230.442,
+            "unit": "us/word",
+            "extra": "1039.9% of baseline mean (raw 311.28 vs 29.96 us/word); 6 / 500 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "GLDPC (1024,513) 2.0 dB max",
+            "value": 237.887,
+            "unit": "us/word",
+            "extra": "1073.5% of baseline mean (raw 321.31 vs 29.96 us/word); 6 / 500 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
           }
         ]
       }
