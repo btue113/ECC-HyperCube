@@ -145,12 +145,35 @@ An LDPC syndrome check passes some wrong codewords as valid: here 0.2–6.6% of 
 | `(1024, 513)` | **15 / 46 µs** | 38 / 80 µs | 38 / 74 µs | 305 / 680 µs |
 | `(2048, 1025)` | **41 / 107 µs** | 105 / 216 µs | 141 / 284 µs | 761 / 1,579 µs |
 
-- **Against the deployed configuration (min-sum + CRC-16), GLDPC is better or even at every size:** 0.10–0.26 dB ahead at `n` = 512–1024, 0.65 dB at `(256, 97)` where the CRC is a large share of the payload, and even at `n = 2048` (0.05 dB). It is 2.3–4.1× faster on average and 1.6–2.9× at p99.9, and needs no CRC.
+- **Against min-sum + CRC-16 as configured here (factor 0.75, 20 iterations), GLDPC is better or even at every size:** 0.10–0.26 dB ahead at `n` = 512–1024, 0.65 dB at `(256, 97)` where the CRC is a large share of the payload, and even at `n = 2048` (0.05 dB). It is 2.3–4.1× faster on average and 1.6–2.9× at p99.9, and needs no CRC. **A tuned min-sum changes this at `n ≥ 1024`:** see [the independent check](#independent-check-at-equal-detection) below.
 - **Against LDPC's best decoder (sum-product + CRC-16), GLDPC is behind at `n ≥ 1024`** by 0.15–0.37 dB, even at `n = 512`, and ahead at `(256, 97)`. That decoder takes 52–774 µs per frame in AFF3CT, 19–25× GLDPC's time.
 - **Without a CRC, LDPC is better everywhere:** by 0.01–0.16 dB with min-sum and 0.25–0.45 dB with sum-product, while passing up to 22% of its errors as valid. If an application tolerates undetected errors, or has its own outer check, LDPC wins on error rate.
 - **Worst case (pure noise, every iteration):** LDPC min-sum stops at 20 iterations (44–329 µs), GLDPC runs 50 (139–560 µs at `n` = 512–2048), so min-sum has the shorter worst case. No pure-noise frame came out as a codeword: LDPC 0 of 2,000 per code, GLDPC 0 of 10,000.
 - **At low error rates the order turns.** LDPC sum-product at `(2048, 1025)` stops improving near `10⁻⁶`: 14 errors in 2×10⁷ words at 2.5 dB (`7×10⁻⁷`), 13 of them wrong codewords that pass every check, the mark of low-weight codewords ([`nr_ldpc_floor.csv`](wer/nr_ldpc_floor.csv); the punctured columns were checked to be independent, so these are real codewords, not an artifact of puncturing). GLDPC at the same Eb/N0 is at `5.7×10⁻⁷` and still falling (`1.7×10⁻⁷` at 2.75 dB), every failure detected. Below about `10⁻⁶` GLDPC is as good or better, and its failures stay visible.
 - **These are AFF3CT's single-frame decoders, in software.** AFF3CT is faster when it decodes several frames at once with SIMD, which the single-block rule here leaves out, and hardware LDPC decoders are faster still by orders of magnitude. Read the times as algorithms compared in software on one core.
+
+### Independent check at equal detection
+
+The AFF3CT runs above use all-zero codewords and model the CRC-16 only by its rate. To check them, and to give LDPC a tuned decoder, [`examples/nr_ldpc_check.rs`](../examples/nr_ldpc_check.rs) simulates the same 5G NR codes independently: random payloads, a real TS 38.212 CRC-16 (`D^16 + D^12 + D^5 + 1`) attached and checked, systematic encoding, and row-layered decoders written from scratch (sum-product, normalized and offset min-sum in `f32`, and integer min-sum with 6-bit channel values and messages and 8-bit posteriors). A frame is accepted when its CRC passes; a wrong accepted payload is undetected. It agrees with AFF3CT within noise where both run (`(1024, 513)` without CRC: min-sum 0.75/20 at 2.25 dB `1.8×10⁻⁴` vs `2.0×10⁻⁴`, sum-product at 2.0 dB `2.46×10⁻⁴` vs `2.49×10⁻⁴`).
+
+A sweep at `(1024, 513)` + CRC-16, 50 iterations, picked the best factors: normalized min-sum 0.8125 (0.625–0.875 tried) and offset min-sum 0.5 (0.25–1.0 tried, in LLR units). **Eb/N0 that GLDPC needs at WER `10⁻⁴` minus what LDPC + real CRC-16 needs** (positive: LDPC is better):
+
+| `(n, k)` | GLDPC | offset min-sum 0.5, 50 it. | normalized 0.8125, 50 it. | normalized 0.75, 20 it. | sum-product, 50 it. |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `(256, 97)` | 3.50 dB | −0.40 | −0.47 | −0.61 | −0.40 |
+| `(512, 193)` | 2.79 dB | −0.05 | −0.11 | −0.26 | +0.02 |
+| `(512, 257)` | 2.95 dB | −0.09 | −0.17 | −0.26 | −0.07 |
+| `(1024, 385)` | 2.29 dB | **+0.19** | +0.08 | −0.05 | +0.25 |
+| `(1024, 513)` | 2.44 dB | **+0.14** | +0.06 | −0.05 | +0.16 |
+| `(2048, 1025)` | 2.08 dB | **+0.26** | +0.09 | +0.09 | +0.37 |
+
+*About 100 errors per point, 13,004 LDPC failures in all, **0 undetected**. The `(256, 97)` crossings and the 0.75/20 one at `(512, 193)` come from points at 3.25–4.25 dB added after the first pass. Data: [`nr_ldpc_check.csv`](wer/nr_ldpc_check.csv).*
+
+- **The AFF3CT baseline holds.** With a real CRC, sum-product lands within 0.05 dB of the AFF3CT numbers at every size, and min-sum 0.75/20 within about 0.05 dB (slightly better than the modelled CRC).
+- **A tuned min-sum beats GLDPC at `n ≥ 1024`.** Offset min-sum with offset 0.5 and up to 50 iterations, a standard decoder of the class 5G hardware runs, is 0.14–0.26 dB ahead at equal detection, nearly as good as sum-product. Its mean iteration count at these points (about 4–5.5 layered iterations) is the same as the 0.75/20 decoder's, so its mean decode time should be similar (not timed); its worst case is 50 iterations instead of 20.
+- **GLDPC still wins at `n ≤ 512`:** by 0.40 dB at `(256, 97)` against every LDPC decoder, and by 0.05–0.09 dB against offset min-sum at `n = 512` (even with sum-product at `(512, 193)`).
+- **Fixed point against fixed point at `(1024, 513)`:** integer offset min-sum (6-bit messages, step 0.5) needs 2.33 dB, 0.03 dB more than in `f32`; GLDPC's integer decoder loses about 0.05 dB ([`HARDWARE.md`](HARDWARE.md)). LDPC keeps a lead of about 0.1 dB. A step of 0.25 (range ±7.75) costs LDPC another 0.07 dB.
+- **What GLDPC keeps at `n ≥ 1024`:** detection without spending 16 bits on a CRC (already counted in the table, since the LDPC frames carry the CRC inside `n`), about half the iterations, and the absence of a low-weight-codeword floor (above). It does not keep a waterfall advantage.
 
 ## Real-time behaviour
 
@@ -254,6 +277,17 @@ These are single runs on a desktop (about ±15% on time) and software on both si
 
 - **At WER `10⁻⁴` (3.49 dB) this is about `6×10⁻⁶` per failure, 2.6× below CRC-16's `1.53×10⁻⁵`.** That is an estimate, not a bound: codewords above weight 34 are not included. Their terms are shrinking (weights 28, 30, 32 and 34 together add 24% at 3.49 dB), but more slowly at 3.0 dB.
 - **The decoder lands on wrong codewords 3–10× more often than ML would, and the gap grows with Eb/N0.** It is not ML, so it sometimes settles on the weight-24 codeword even when the sent word is closer. From 4 to 5 dB its rate falls as if that codeword were at distance about 22.5 instead of 24. The single weight-24 codeword is most of the undetected rate at high Eb/N0, so a code without it would gain the most here.
+
+**The same at `(512, 257)`, rate 1/2:** all 633 codewords of weight ≤ 34 (`A₂₈ = 2, A₃₀ = 4, A₃₂ = 157, A₃₄ = 470`), 100,000 samples each, shift 0.9. Data: [`gldpc_is512.csv`](wer/gldpc_is512.csv).
+
+| `Eb/N0` | Decoder converges to a wrong codeword (per word) | ± | ML pairwise sum (exact) | Decoder ÷ ML |
+| :---: | :---: | :---: | :---: | :---: |
+| 2.95 dB | `5.7×10⁻¹²` | 2% | `3.1×10⁻¹³` | 18× |
+| 3.5 dB | `1.5×10⁻¹³` | 7% | `4.9×10⁻¹⁵` | 31× |
+| 4.0 dB | `2.5×10⁻¹⁵` | 7% | `7.6×10⁻¹⁷` | 34× |
+
+- **At WER `10⁻⁴` (2.95 dB) this is about `5×10⁻⁸` per failure, about 300× below CRC-16,** consistent with 0 undetected in 200,000 failures. The 157 weight-32 codewords contribute most (47%), and weight 34 still adds 23%, so heavier codewords could raise the total by perhaps 1.5×; two samples did converge to codewords outside the list. It stays far below CRC-16 either way.
+- **The decoder is further from ML here than at `(256, 97)`** (18–34× against 3–10×), but `d_min = 28` keeps the absolute rate small.
 
 ### Minimum distance (GLDPC)
 
@@ -571,6 +605,9 @@ $L wer $T/nr_1024_513.alist $T/nr_1024_513.punct 513 spa:50 1.75,2.0,2.25,2.5,2.
 $L wer $T/nr_1024_529.alist $T/nr_1024_529.punct 529/513 nms:0.75:20 2.0,2.25,2.5,2.75 2000000 100   # + CRC-16
 # ... every code with spa:50 and nms:0.75:20, appended to docs/wer/nr_ldpc.csv; then on an idle machine:
 python3 scripts/nr_ldpc_bench.py                                 # docs/wer/nr_ldpc_timing.csv
+# Independent check, real CRC-16: nr_ldpc_check <n> <payload> <crc> <decoder> <dbs> [max_words] [max_errs]
+$E/nr_ldpc_check 1024 513 16 oms:0.5:50 2.0,2.25,2.5,2.75 3000000 100  # every code; also nms:0.8125:50, nms:0.75:20,
+                                                                         # spa:50, omsq:0.5:50:0.5 -> docs/wer/nr_ldpc_check.csv
 cargo run --release --example realtime -- point gldpc38 512 2.792 20000   # GLDPC rate 3/8 timing (gldpc38_timing.csv)
 ```
 
@@ -596,6 +633,8 @@ $E/gldpc_floor 512 2.95 100000000000 200000                              # and 1
 # Importance sampling toward every codeword of weight <= 34 at (256, 97) (~20 min on 8 cores)
 $E/gldpc_distance search 3/8 256 34 target/cw256.txt
 $E/gldpc_is 256 3/8 target/cw256.txt 3.0,3.49,4.0,5.0 100000 0.9            # docs/wer/gldpc_is256.csv
+$E/gldpc_distance search 1/2 512 34 target/cw512.txt
+$E/gldpc_is 512 1/2 target/cw512.txt 2.95,3.5,4.0 100000 0.9                 # docs/wer/gldpc_is512.csv (~25 min)
 
 # Floor trapping-set structures: gldpc_traps <n> <db> <max_words> <max_fails> [max_weight] [llr_file]  (~1.5 h on 8 cores)
 mkdir -p target/traps

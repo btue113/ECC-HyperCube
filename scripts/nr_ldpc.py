@@ -49,6 +49,7 @@ def base_graphs(out_dir):
     """{1: [(row, col, v0..v7)], 2: [...]}, from the cached JSON or the downloaded spec."""
     cache = os.path.join(out_dir, "bg.json")
     if not os.path.exists(cache):
+        os.makedirs(out_dir, exist_ok=True)
         print(f"downloading {SPEC_URL}", file=sys.stderr)
         req = urllib.request.Request(SPEC_URL, headers={"User-Agent": "Mozilla/5.0"})
         outer = zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(req, timeout=120).read()))
