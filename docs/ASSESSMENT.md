@@ -63,7 +63,7 @@ The strongest systems code here, against polar.
   - 0 allocations per decode.
   - 8 / 16 / 32 KB of scratch, plus 27 / 70 / 205 KB of tables.
   - `f32` throughout, and `Send + Sync` without `std`.
-  - 5–6-bit input costs ≤ 0.02 dB, and 4-bit input 0.06 dB. Only the input was quantized: the decoder still computes in float.
+  - 5–6-bit input costs ≤ 0.02 dB, and 4-bit input 0.06 dB. A bit-true all-integer sign/log-magnitude FWHT SISO (`Q_ch = Q_msg = 6`, `Q_acc = 15–17`, 32-entry LUTs; [`HARDWARE.md`](HARDWARE.md)) costs ≤ `0.05 dB` vs `f32` (`+0.19–0.21 dB` for LUT-free Chase-II `p=4`, `+0.35–0.36 dB` for Min-Sum), with 0 undetected errors.
 - **Distance from the limit:** 1.07–1.21 dB. That is within 0.14 dB of `SCL8`, and 0.06–0.35 dB behind `ASCL128`.
 - **Error floor** ([details](RESULTS.md#error-floor-gldpc)):
   - The slope flattens below about `10⁻⁶`, which puts a floor near `10⁻⁷`–`10⁻⁸`.
@@ -118,8 +118,8 @@ An affine-line LDPC code on the `8 × 8 × 8` cube over `GF(8)`, removed before 
 ## What these results do not cover
 
 - **Other LDPC codes and decoders.** Only 5G NR LDPC (base graph 2) was measured, with AFF3CT's single-frame layered decoders. WiFi and DVB codes, multi-frame SIMD decoders and hardware LDPC decoders were not.
-- **Hardware.** Every time is software. The detection, noise-acceptance, quantization and noise-estimate results hold on any platform; the times compare algorithms in software.
-- **Fixed-point decoders.** Only the input was quantized; the decoders' internal message widths are a separate question.
+- **Hardware and RTL.** Every measured runtime here is software. For `HypercubeGldpc`, [`HARDWARE.md`](HARDWARE.md) gives a bit-true fixed-point SISO comparison and a first-order 28 nm area/throughput model grounded in measured iteration counts; no RTL synthesis has been run yet.
+- **RM fixed-point decoder.** Only the input was quantized for the RM ensemble; its internal SISO/list arithmetic remains `f64`.
 - **One machine, single runs.** Times move by about ±15%; error counts near `10⁻⁴` are small (1–20 per point in the real-time runs), so detection rates there are indicative.
 
 ## Next steps, in order
@@ -128,3 +128,4 @@ An affine-line LDPC code on the `8 × 8 × 8` cube over `GF(8)`, removed before 
 2. **Zero-allocation RM decoding: done.** Profiling showed the allocations came from per-decode working buffers and from the random relabelling matrices (most of the 1,388 at `n = 512`); both now live in `RmScratch`, decisions are bit-identical, and `tests/zero_alloc.rs` guards it.
 3. **An LDPC baseline: done.** 5G NR LDPC at every GLDPC `(n, k)`, with and without CRC-16, under two AFF3CT decoders (above).
 4. **The GLDPC floor: done.** The stuck bits form many different near-codewords at `n = 512` and `1024`, plus one recurring (12, 4) set at `n = 2048`, and every failure is detected. Single-bit pinning post-processing was removed under the crate's unpatented-techniques policy. An interleaver that breaks the `n = 2048` set remains possible, but it changes the code and would not help the shorter lengths.
+5. **Bit-true fixed-point SISO and 28 nm cost model for GLDPC: done.** 6-bit messages + 32-entry LUTs (`Q_acc = 15–17`) keep the all-integer FWHT Hartmann–Rudolph SISO within about `0.05 dB` of `f32` with 0 undetected errors, beating LUT-free `chase-p4` (`+0.19–0.21 dB`) and `minsum` (`+0.35–0.36 dB`). A first-order 28 nm model puts a `(1024, 513)` decoder in the class of 28 nm 5G LDPC decoders at the p99.9 iteration count; RTL synthesis is the open step. See [`HARDWARE.md`](HARDWARE.md).

@@ -324,7 +324,23 @@ The received LLRs are quantized to `b` bits (sign and magnitude, `2^(b−1) − 
 | `HypercubeGldpc` (1024, 513) | +0.06 dB | +0.02 dB | +0.01 dB | 0.00 dB |
 | RM ensemble `8×4` (128, 64) | +0.06 dB | +0.04 dB | +0.04 dB | 0.00 dB |
 
-5–6 bits of input cost under 0.05 dB on every code. This covers only the input: the decoders still compute in `f32`/`f64` inside, so a fixed-point hardware decoder's internal message width is a separate, unmeasured question. Data: [`quantize.csv`](wer/quantize.csv), from `examples/quantize.rs`.
+5–6 bits of input cost under 0.05 dB on every code. This covers only the input (`examples/quantize.rs`, [`quantize.csv`](wer/quantize.csv)); see below for an all-integer GLDPC decoder.
+
+### Fixed-point GLDPC SISO and hardware model
+
+A bit-true all-integer decoder benchmark ([`examples/gldpc_fixed.rs`](../examples/gldpc_fixed.rs), [`gldpc_fixed.csv`](wer/gldpc_fixed.csv)) evaluates three pure-integer component SISOs on `(512, 193)` and `(1024, 513)` under 6-bit channel/message quantization (`max_iters = 50`; full details and 28 nm area/throughput estimates in [`HARDWARE.md`](HARDWARE.md)):
+
+| SISO (pure integer) | `Q_ch / Q_msg / Q_acc` | LUT entries | `(512, 193)` loss vs `f32` | `(1024, 513)` loss vs `f32` | Undetected |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| Sign/log-mag FWHT HR (`Q_frac=10`) | `6 / 6 / 17` | 32 | **`+0.032 dB`** | **`+0.030 dB`** | `0` |
+| Sign/log-mag FWHT HR (`Q_frac=8`) | `6 / 6 / 15` | 32 | **`+0.042 dB`** | **`+0.054 dB`** | `0` |
+| Sign/log-mag FWHT HR (`Q_frac=6`) | `6 / 6 / 13` | 32 | `+0.056 dB` | `+0.098 dB` | `0` |
+| Chase-II / Pyndiah (`p=4`) | `6 / 6 / 9` | 0 | `+0.190 dB` | `+0.205 dB` | `0` |
+| Syndrome Min-Sum | `6 / 6 / 8` | 0 | `+0.347 dB` | `+0.359 dB` | `0` |
+
+With 6-bit channel LLRs, 6-bit messages (`|L_msg| ≤ 5.81`), and 32-entry LUTs (`Q_acc = 15–17`), the fixed-point Hartmann–Rudolph FWHT SISO is within about `0.05 dB` of `f32`, converges in `2.1–2.2` mean iterations, and keeps 0 undetected errors. The losses are about ±0.03 dB (the low-WER points have 6–32 errors), so the differences between the `hr-fixed` variants are not resolved; the Chase and Min-Sum losses are well above that.
+
+A first-order 28 nm model for `(1024, 513)` ([`HARDWARE.md`](HARDWARE.md), from the measured iteration counts in [`gldpc_iters.csv`](wer/gldpc_iters.csv); `18.4` kbit state registers) gives `~3–26 Gb/s` at the p99.9 iteration count (`~10–80 Gb/s` at the mean) on an estimated `~0.4–1.6 mm²`, about `8–16 Gb/s/mm²` at p99.9: the same class as published 28 nm 5G LDPC decoders (`~13 Gb/s/mm²`). These are estimates: no RTL has been synthesized, and the clock budget and permutation wiring could each cost up to about 2×.
 
 ### Memory footprint
 
@@ -602,6 +618,8 @@ $E/quantize gldpc 1024 2.25,2.5,2.75,3 0,4,5,6,8 2
 
 $E/footprint > docs/wer/footprint.csv
 $E/gldpc_iters > docs/wer/gldpc_iters.csv
+$E/gldpc_fixed selftest
+$E/gldpc_fixed sweep > docs/wer/gldpc_fixed.csv
 $E/gldpc_distance prove24
 $E/gldpc_distance search 3/8 256 34
 $E/gldpc_distance search 1/2 512 34
