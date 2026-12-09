@@ -63,7 +63,7 @@ The strongest systems code here, against polar.
   - 0 allocations per decode.
   - 8 / 16 / 32 KB of scratch, plus 27 / 70 / 205 KB of tables.
   - `f32` throughout, and `Send + Sync` without `std`.
-  - 5–6-bit input costs ≤ 0.02 dB, and 4-bit input 0.06 dB. A bit-true all-integer sign/log-magnitude FWHT SISO (`Q_ch = Q_msg = 6`, `Q_acc = 15–17`, 32-entry LUTs; [`HARDWARE.md`](HARDWARE.md)) costs ≤ `0.05 dB` vs `f32` (`+0.19–0.21 dB` for LUT-free Chase-II `p=4`, `+0.35–0.36 dB` for Min-Sum), with 0 undetected errors.
+  - 5–6-bit input costs ≤ 0.02 dB, and 4-bit input 0.06 dB. A bit-true all-integer sign/log-magnitude FWHT SISO (`Q_ch = Q_msg = 6`, `Q_acc = 15–17`, 32-entry LUTs; [`HARDWARE.md`](HARDWARE.md)) costs about `0.05 dB` vs `f32` (`+0.19–0.21 dB` for LUT-free Chase-II `p=4`, `+0.35–0.36 dB` for Min-Sum), with 0 undetected errors.
 - **Distance from the limit:** 1.07–1.21 dB. That is within 0.14 dB of `SCL8`, and 0.06–0.35 dB behind `ASCL128`.
 - **Error floor** ([details](RESULTS.md#error-floor-gldpc)):
   - The slope flattens below about `10⁻⁶`, which puts a floor near `10⁻⁷`–`10⁻⁸`.
