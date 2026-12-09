@@ -76,7 +76,7 @@ The strongest systems code here, against polar.
 
 - **Against 5G NR LDPC** at the same `(n, k)` (AFF3CT's layered decoders, [details](RESULTS.md#soft-decision-results-vs-5g-nr-ldpc)):
   - LDPC's syndrome check passes some wrong codewords as valid (0.2–6.6% of min-sum errors, 3–22% of sum-product errors), so 5G attaches a CRC-16. Against min-sum 0.75/20 + CRC-16, GLDPC is 0.10–0.26 dB better at `n` = 512–1024, 0.65 dB better at `(256, 97)` and even at `n = 2048`, while 2.3–4.1× faster on average and 1.6–2.9× at p99.9.
-  - Against a tuned offset min-sum (0.5, 50 iterations) + a real CRC-16 ([independent check](RESULTS.md#independent-check-at-equal-detection)), GLDPC is 0.14–0.26 dB behind at `n ≥ 1024` and 0.05–0.40 dB ahead at `n ≤ 512`. Fixed point against fixed point at `(1024, 513)`, LDPC leads by about 0.1 dB.
+  - Against a tuned offset min-sum (0.5, 50 iterations) + a real CRC-16 ([independent check](RESULTS.md#independent-check-at-equal-detection)), GLDPC is 0.14–0.26 dB behind at `n ≥ 1024` and 0.05–0.40 dB ahead at `n ≤ 512`. Fixed point against fixed point at `(1024, 513)`, LDPC leads by 0.16–0.18 dB.
   - Against sum-product + CRC-16, GLDPC is 0.15–0.37 dB behind at `n ≥ 1024`, even at 512 and ahead at 256; that decoder is 19–25× slower in AFF3CT.
   - Without any CRC, LDPC is better by 0.01–0.16 dB (min-sum) or 0.25–0.45 dB (sum-product), with undetected errors.
   - LDPC min-sum has the shorter worst case (20 iterations against GLDPC's 50).

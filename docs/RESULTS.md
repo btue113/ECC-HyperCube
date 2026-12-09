@@ -167,12 +167,12 @@ A sweep at `(1024, 513)` + CRC-16, 50 iterations, picked the best factors: norma
 | `(1024, 513)` | 2.44 dB | **+0.14** | +0.06 | −0.05 | +0.16 |
 | `(2048, 1025)` | 2.08 dB | **+0.26** | +0.09 | +0.09 | +0.37 |
 
-*About 100 errors per point, 13,004 LDPC failures in all, **0 undetected**. The `(256, 97)` crossings and the 0.75/20 one at `(512, 193)` come from points at 3.25–4.25 dB added after the first pass. Data: [`nr_ldpc_check.csv`](wer/nr_ldpc_check.csv).*
+*About 100 errors per point, 12,378 LDPC failures in all, **0 undetected**. The `(256, 97)` crossings and the 0.75/20 one at `(512, 193)` come from points at 3.25–4.25 dB added after the first pass. Data: [`nr_ldpc_check.csv`](wer/nr_ldpc_check.csv).*
 
 - **The AFF3CT baseline holds.** With a real CRC, sum-product lands within 0.05 dB of the AFF3CT numbers at every size, and min-sum 0.75/20 within about 0.05 dB (slightly better than the modelled CRC).
-- **A tuned min-sum beats GLDPC at `n ≥ 1024`.** Offset min-sum with offset 0.5 and up to 50 iterations, a standard decoder of the class 5G hardware runs, is 0.14–0.26 dB ahead at equal detection, nearly as good as sum-product. Its mean iteration count at these points (about 4–5.5 layered iterations) is the same as the 0.75/20 decoder's, so its mean decode time should be similar (not timed); its worst case is 50 iterations instead of 20.
+- **A tuned min-sum beats GLDPC at `n ≥ 1024`.** Offset min-sum with offset 0.5 and up to 50 iterations, a standard decoder of the class 5G hardware runs, is 0.14–0.26 dB ahead at equal detection, nearly as good as sum-product. Near WER `10⁻⁴` it averages about 5.5 layered iterations at `n = 1024` and 7 at `n = 2048`, slightly fewer than the 0.75/20 decoder at the same Eb/N0, so its mean decode time should be similar (not timed); its worst case is 50 iterations instead of 20.
 - **GLDPC still wins at `n ≤ 512`:** by 0.40 dB at `(256, 97)` against every LDPC decoder, and by 0.05–0.09 dB against offset min-sum at `n = 512` (even with sum-product at `(512, 193)`).
-- **Fixed point against fixed point at `(1024, 513)`:** integer offset min-sum (6-bit messages, step 0.5) needs 2.33 dB, 0.03 dB more than in `f32`; GLDPC's integer decoder loses about 0.05 dB ([`HARDWARE.md`](HARDWARE.md)). LDPC keeps a lead of about 0.1 dB. A step of 0.25 (range ±7.75) costs LDPC another 0.07 dB.
+- **Fixed point against fixed point at `(1024, 513)`:** integer offset min-sum (6-bit messages, step 0.5) needs 2.33 dB, 0.03 dB more than in `f32`; GLDPC's integer decoder needs 2.49–2.52 dB ([`HARDWARE.md`](HARDWARE.md)). LDPC's lead grows to 0.16–0.18 dB. A step of 0.25 (range ±7.75) costs LDPC another 0.07 dB.
 - **What GLDPC keeps at `n ≥ 1024`:** detection without spending 16 bits on a CRC (already counted in the table, since the LDPC frames carry the CRC inside `n`), about half the iterations, and the absence of a low-weight-codeword floor (above). It does not keep a waterfall advantage.
 
 ## Real-time behaviour
