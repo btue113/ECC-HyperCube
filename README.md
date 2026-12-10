@@ -114,6 +114,8 @@ In 2013, while visualizing Hamming `(7, 4)` on a 3D cube, I generalized the pict
 
 Questions: [Discussions](https://github.com/btue113/ECC-HyperCube/discussions/categories/q-a) · bugs: [Issues](https://github.com/btue113/ECC-HyperCube/issues) · contributing: [CONTRIBUTING.md](CONTRIBUTING.md) · email bomot113@gmail.com.
 
+AI agents reviewing or changing this repository: read [AGENTS.md](AGENTS.md) first. It lists the evidence to read, the checks to run before a verdict, and what has already been tried.
+
 ## Citation
 
 If you use `ecc-hypercube` in research or a write-up, you can cite it as:
