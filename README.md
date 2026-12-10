@@ -54,6 +54,7 @@ Two settings, two strengths:
 - **Slower in the tail (`8×4`):** its p99.9 is 1.3–2.5× `SCL8`'s, which does the same work on every word.
 - **Can prove its answer:** it certifies when no other codeword is closer to what was received.
 - **Trade-offs:** no built-in error detection; `ASCL128` is faster on average; at `n = 512` decoding takes about 0.1 ms on average and over 1 ms at p99.9.
+- **Tilts from feedback (0.8):** from `n = 256` up, each ensemble copy's tilt is picked from where earlier copies disagreed (`TiltSchedule::Adaptive`, the default). At WER `10⁻⁴` with `32×8` this gains 0.18 dB at `(512, 256)` and 0.32 dB at `(1024, 386)`, and ties 0.7's random tilts at `n = 256`; with small ensembles it makes several times fewer errors. `with_tilt_schedule(TiltSchedule::Random)` restores 0.7's tilts. [Details](docs/RESULTS.md#tilt-schedules-08).
 
 ```rust
 use ecc_hypercube::ReedMuller;

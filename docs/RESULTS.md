@@ -93,6 +93,27 @@ The visual walkthroughs live in the [blog series](https://tuebui.com/series/erro
 | `(512, 256)` | `32×8` | **2.48 dB** | 0.75 dB | **−0.31 dB** | 223 µs | `7.5×` slower (`29.7 µs`) |
 | `(1024, 386)` | `32×8` | 2.71 dB | 1.75 dB | `+0.59 dB` | 763 µs | `16×` slower (`48 µs`) |
 
+These rows were measured with 0.7's random tilts and agreement rule; the polar comparisons, charts and timings in this document still are. 0.8's changes are measured on their own below.
+
+#### Tilt schedules (0.8)
+
+0.8 makes two changes to the ensemble. **Feedback tilts** (`TiltSchedule::Adaptive`, the default): from `n = 256` up, each copy after the first pins its top two folding directions to the steps that pair up corners where earlier copies' answers disagreed with each other or with the hard decisions (the peaks of their XOR autocorrelation, two Walsh–Hadamard transforms), and needs five agreeing copies to stop early, because such copies are correlated. **Agreement rule:** with random tilts, a top-level ensemble (`n ≤ 256`) needs four agreeing copies instead of three. `TiltSchedule::Random` keeps 0.7's tilts; below `n = 256` the two schedules are identical.
+
+`Eb/N0` at WER `10⁻⁴`, interpolated between the two simulated points around it (100 errors each, except where noted; about ±0.05 dB):
+
+| Code | Setting | 0.7 | 0.8 `Random` | 0.8 `Adaptive` (default) | Gap to bound, `Adaptive` |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `(128, 64)` | `8×4` | 3.50 dB | 3.51 dB | (same as `Random`) | 0.59 dB |
+| `(256, 93)` | `32×8` | 2.49 dB | 2.43 dB | 2.41 dB | 0.37 dB |
+| `(256, 163)` | `32×8` | 3.32 dB | 3.24 dB | 3.24 dB | 0.51 dB |
+| `(512, 256)` | `32×8` | 2.48 dB | 2.46 dB | **2.28 dB** (46 errors at the upper point) | 0.55 dB |
+| `(1024, 386)` | `32×8` | 2.71 dB | 2.67 dB | **2.35 dB** (29 errors at the upper point) | 1.39 dB |
+
+- **At `n = 256` with `32×8` the schedules tie:** the 0.06–0.08 dB gained over 0.7 comes from the agreement rule, which halves the decoder's own errors there (96 → 46 at `(256, 163)` 3 dB).
+- **From `n = 512` up feedback tilts gain 0.18–0.32 dB**, and at `(1024, 386)` take about half the time: 358 against 11 word errors at 2.5 dB on the same 560,000 blocks, at 0.69 against 1.26 ms mean single-thread decode (p99.9 3.9 against 13 ms).
+- **With small ensembles the gain is larger.** Word errors on the same blocks, `Random` → `Adaptive`: `(256, 163)` `8×1` 3.5 dB 3,645 → 566 (1.5× the time; `Random` with 10 copies still made 2,236), `(512, 256)` `8×1` 3 dB 588 → 9, `(1024, 386)` `8×1` 3 dB 7,750 → 595.
+- Simulated with `examples/wer.rs` (`RM_TILTS=random` for the old schedule) on 8 threads; the same-block comparisons use a separate paired harness.
+
 #### Hypercube GLDPC (`RM(2, 4)` / `RM(3, 5)`, exact component APP via Hartmann–Rudolph FWHT, `f32`, 50 iters)
 
 | Code | `Eb/N0` | Gap to bound | vs. `SCL8` (`CRC-24`) | vs. `SCL8` (`CRC-11`) | Pure decode | vs. software `SCL8` |
