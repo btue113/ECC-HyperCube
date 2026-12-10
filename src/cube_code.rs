@@ -780,7 +780,10 @@ impl CubeCode {
             // (not proofs) also stop: the best word is within d/2 - 1 flips of the hard
             // decision, where it is the unique nearest codeword in Hamming distance; or
             // `agreements_needed` copies with lists agree on it (5 for feedback copies,
-            // 4 at top level random, 3 inside the Plotkin decoder; see above).
+            // 4 at top level random, 3 inside the Plotkin decoder; see above). Greedy L = 1
+            // copies agree on wrong words too often, so they never stop this way. Two
+            // agreements were tried inside the Plotkin decoder's `u` step: free at (512, 256),
+            // but 18% more word errors at (512, 130), where `u` is the weaker RM(2, 8).
             if distance_certified
                 || best_cost <= pruned_bound
                 || best_flips < self.needed_votes
