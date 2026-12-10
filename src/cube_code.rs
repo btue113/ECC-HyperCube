@@ -778,11 +778,9 @@ impl CubeCode {
             }
             // Stop when the best word is proven maximum likelihood. Two cheap heuristics
             // (not proofs) also stop: the best word is within d/2 - 1 flips of the hard
-            // decision, where it is the unique nearest codeword in Hamming distance; or three
-            // copies with lists agree on it (greedy L = 1 copies agree on wrong words too often).
-            // Three, not two, also inside the Plotkin decoder's `u` step: two was free at
-            // (512, 256) but gave 18% more word errors at (512, 130), where `u` is the weaker
-            // RM(2, 8).
+            // decision, where it is the unique nearest codeword in Hamming distance; or
+            // `agreements_needed` copies with lists agree on it (5 for feedback copies,
+            // 4 at top level random, 3 inside the Plotkin decoder; see above).
             if distance_certified
                 || best_cost <= pruned_bound
                 || best_flips < self.needed_votes
@@ -812,8 +810,9 @@ impl CubeCode {
     ///
     /// Copy 0 is plain SCL on the whole cube, so the result is never worse than SCL and
     /// keeps the list's pruned bound as an ML certificate. Each further copy is an outer
-    /// `GA(m, 2)` relabelling (first cycling through all `m` coordinate axes for distinct
-    /// top splits, then random affine maps):
+    /// `GA(m, 2)` relabelling (feedback tilts from `next_feedback_perm` under
+    /// [`TiltSchedule::Adaptive`], or cycling through all `m` coordinate axes then random
+    /// affine maps under [`TiltSchedule::Random`]):
     /// 1. Fold the top axis via min-sum to get `y_u` for `u = c0 ^ c1 in RM(r-1, m-1)`.
     /// 2. Decode `u` with an inner ensemble on `RM(r-1, m-1)`.
     /// 3. Combine `y_v = g(y0, y1, u)` (+3 dB SNR) and decode `c1 in RM(r, m-1)`.

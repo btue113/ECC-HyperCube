@@ -79,35 +79,35 @@ fn rm_ensemble_into_allocates_nothing_when_warm() {
         (4, 8, 8, 4, 0.85),
         (4, 9, 16, 4, 1.0),
     ] {
-      for schedule in [TiltSchedule::Random, TiltSchedule::Adaptive] {
-        let rm = ReedMuller::new(r, m).unwrap().with_tilt_schedule(schedule);
-        let k = rm.message_len();
-        let ws = words(
-            |g| {
-                rm.encode(&(0..k).map(|_| g.next() & 1 == 1).collect::<Vec<_>>())
-                    .unwrap()
-            },
-            600,
-            sigma,
-            7,
-        );
-        let (mut scratch, mut out) = (RmScratch::new(), SoftDecision::default());
-        // warm-up: the scratch's pools and list buffers grow to their working sizes
-        for y in &ws[..500] {
-            rm.decode_soft_ensemble_checked_into(y, list, copies, &mut scratch, &mut out)
-                .unwrap();
-        }
-        let n = allocations(|| {
-            for y in &ws[500..] {
+        for schedule in [TiltSchedule::Random, TiltSchedule::Adaptive] {
+            let rm = ReedMuller::new(r, m).unwrap().with_tilt_schedule(schedule);
+            let k = rm.message_len();
+            let ws = words(
+                |g| {
+                    rm.encode(&(0..k).map(|_| g.next() & 1 == 1).collect::<Vec<_>>())
+                        .unwrap()
+                },
+                600,
+                sigma,
+                7,
+            );
+            let (mut scratch, mut out) = (RmScratch::new(), SoftDecision::default());
+            // warm-up: the scratch's pools and list buffers grow to their working sizes
+            for y in &ws[..500] {
                 rm.decode_soft_ensemble_checked_into(y, list, copies, &mut scratch, &mut out)
                     .unwrap();
             }
-        });
-        assert_eq!(
-            n, 0,
-            "RM({r}, {m}) {copies}x{list} {schedule:?}: {n} allocations in 100 warm decodes"
-        );
-      }
+            let n = allocations(|| {
+                for y in &ws[500..] {
+                    rm.decode_soft_ensemble_checked_into(y, list, copies, &mut scratch, &mut out)
+                        .unwrap();
+                }
+            });
+            assert_eq!(
+                n, 0,
+                "RM({r}, {m}) {copies}x{list} {schedule:?}: {n} allocations in 100 warm decodes"
+            );
+        }
     }
 }
 
