@@ -40,15 +40,15 @@ FAMILIES = {
     "RM ensemble 32×8": ("#2a78d6", "solid", "circle"),
     "RM ensemble, fast (8×4; 16×4 at n = 512)": ("#158f64", "solid", "square"),
     "Hypercube GLDPC": ("#6250d6", "solid", "diamond"),
-    "Polar SCL8 + CRC-11 (AFF3CT)": ("#d9581f", "dash", "triangle-up"),
-    "Polar ASCL128 + CRC-11 (AFF3CT)": ("#d0628e", "dash", "triangle-down"),
+    "Polar SCL8 + CRC-11 (AFF3CT)": ("#c98a00", "dash", "triangle-up"),
+    "Polar ASCL128 + CRC-11 (AFF3CT)": ("#a61e69", "dot", "triangle-down"),
     "5G NR LDPC, layered sum-product, 50 it. (AFF3CT)": ("#1b7f7a", "dash", "triangle-up"),
     "5G NR LDPC, layered min-sum ×0.75, 20 it. (AFF3CT)": ("#c98a00", "dash", "triangle-down"),
     "5G NR LDPC sum-product + CRC-16": ("#1b7f7a", "dot", "triangle-up-open"),
     "5G NR LDPC min-sum + CRC-16": ("#c98a00", "dot", "triangle-down-open"),
     "EgCyclic": ("#2a78d6", "solid", "circle"),
-    "BCH, next rate below EgCyclic": ("#d9581f", "dash", "triangle-up"),
-    "BCH, next rate above EgCyclic": ("#d0628e", "dash", "triangle-down"),
+    "BCH, next rate below EgCyclic": ("#c98a00", "dash", "triangle-up"),
+    "BCH, next rate above EgCyclic": ("#a61e69", "dot", "triangle-down"),
 }
 SOFT_FAMILY = {
     "RM ensemble 32×8": "RM ensemble 32×8",
@@ -244,7 +244,7 @@ def rm_overview():
                          "Top: word error rate, BPSK/AWGN, same payload k. Middle and bottom: mean and p99.9 decode time per word, "
                          "each word timed on its own<br>on one Apple M3 Pro core, at the same points. Polar: AFF3CT, 5G "
                          "construction plus CRC-11. The RM ensemble has the lowest error rate;<br>near WER 10⁻⁴ its 8×4 "
-                         "setting is 2.6–4.3× faster than SCL8 on average but 1.3–2.2× slower at p99.9. "
+                         "setting is 1.9–4.3× faster than SCL8 on average but 1.6–3.3× slower at p99.9. "
                          "Dashed grey: finite-length limit. Dotted: WER 10⁻⁴.")
 
 
