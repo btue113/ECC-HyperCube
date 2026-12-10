@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796774408871,
+  "lastUpdate": 1796878956746,
   "repoUrl": "https://github.com/btue113/ECC-HyperCube",
   "entries": {
     "ecc-hypercube decode time": [
@@ -9606,6 +9606,156 @@ window.BENCHMARK_DATA = {
             "value": 237.887,
             "unit": "us/word",
             "extra": "1073.5% of baseline mean (raw 321.31 vs 29.96 us/word); 6 / 500 word errors; Intel(R) Xeon(R) 6975P-C; rustc 1.99.0 (b940084d7 2026-09-28)"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "bomot113@gmail.com",
+            "name": "Tue Bui",
+            "username": "btue113"
+          },
+          "committer": {
+            "email": "bomot113@gmail.com",
+            "name": "Tue Bui",
+            "username": "btue113"
+          },
+          "distinct": true,
+          "id": "d7cfa80587e226e3b8a555bf66cf487766d650ea",
+          "message": "Bump version to 0.8.0\n\nAdds TiltSchedule (default Adaptive feedback tilts from n = 256 up, Random opt-in), updates the ensemble agreement stop rule, refreshes RM data/charts/docs, and adds AGENTS.md. CITATION.cff release date is 2026-12-09.",
+          "timestamp": "2026-12-09T20:58:05-08:00",
+          "tree_id": "884bcae5058347b97565d48e0166471d3bd92526",
+          "url": "https://github.com/btue113/ECC-HyperCube/commit/d7cfa80587e226e3b8a555bf66cf487766d650ea"
+        },
+        "date": 1796878956218,
+        "tool": "customSmallerIsBetter",
+        "benches": [
+          {
+            "name": "hard decode (255,163) 7 flips",
+            "value": 9.456,
+            "unit": "us/word",
+            "extra": "99.0% of baseline (raw 16.07 vs 16.23 us/word); 0 / 20000 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "hard decode (255,163) 7 flips p99",
+            "value": 10.388,
+            "unit": "us/word",
+            "extra": "108.8% of baseline mean (raw 17.64 vs 16.23 us/word); 0 / 20000 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "hard decode (255,163) 7 flips max",
+            "value": 10.995,
+            "unit": "us/word",
+            "extra": "115.1% of baseline mean (raw 18.69 vs 16.23 us/word); 0 / 20000 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "hard decode (4095,2510) 31 flips",
+            "value": 596.677,
+            "unit": "us/word",
+            "extra": "99.8% of baseline (raw 1103.38 vs 1107.66 us/word); 0 / 500 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "hard decode (4095,2510) 31 flips p99",
+            "value": 625.483,
+            "unit": "us/word",
+            "extra": "104.6% of baseline mean (raw 1158.41 vs 1107.66 us/word); 0 / 500 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "hard decode (4095,2510) 31 flips max",
+            "value": 640.911,
+            "unit": "us/word",
+            "extra": "107.2% of baseline mean (raw 1185.17 vs 1107.66 us/word); 0 / 500 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(3,7) (128,64) SCL-8 3.0 dB",
+            "value": 8.061,
+            "unit": "us/word",
+            "extra": "49.9% of baseline (raw 13.45 vs 26.97 us/word); 25 / 4000 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(3,7) (128,64) SCL-8 3.0 dB p99",
+            "value": 8.653,
+            "unit": "us/word",
+            "extra": "53.5% of baseline mean (raw 14.44 vs 26.97 us/word); 25 / 4000 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(3,7) (128,64) SCL-8 3.0 dB max",
+            "value": 9.082,
+            "unit": "us/word",
+            "extra": "56.2% of baseline mean (raw 15.28 vs 26.97 us/word); 25 / 4000 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(3,7) (128,64) ensemble 8x8 3.0 dB",
+            "value": 6.629,
+            "unit": "us/word",
+            "extra": "65.2% of baseline (raw 11.03 vs 16.89 us/word); 1 / 4000 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(3,7) (128,64) ensemble 8x8 3.0 dB p99",
+            "value": 37.155,
+            "unit": "us/word",
+            "extra": "365.7% of baseline mean (raw 61.74 vs 16.89 us/word); 1 / 4000 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(3,7) (128,64) ensemble 8x8 3.0 dB max",
+            "value": 71.132,
+            "unit": "us/word",
+            "extra": "700.1% of baseline mean (raw 118.24 vs 16.89 us/word); 1 / 4000 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(4,8) (256,163) ensemble 8x8 3.5 dB",
+            "value": 15.847,
+            "unit": "us/word",
+            "extra": "49.3% of baseline (raw 26.06 vs 52.98 us/word); 0 / 2000 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(4,8) (256,163) ensemble 8x8 3.5 dB p99",
+            "value": 93.687,
+            "unit": "us/word",
+            "extra": "291.2% of baseline mean (raw 154.29 vs 52.98 us/word); 0 / 2000 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(4,8) (256,163) ensemble 8x8 3.5 dB max",
+            "value": 158.766,
+            "unit": "us/word",
+            "extra": "493.5% of baseline mean (raw 262.05 vs 52.98 us/word); 0 / 2000 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(4,9) (512,256) ensemble 4x16 3.0 dB",
+            "value": 98.643,
+            "unit": "us/word",
+            "extra": "50.9% of baseline (raw 166.99 vs 327.91 us/word); 0 / 500 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(4,9) (512,256) ensemble 4x16 3.0 dB p99",
+            "value": 548.046,
+            "unit": "us/word",
+            "extra": "283.0% of baseline mean (raw 927.88 vs 327.91 us/word); 0 / 500 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "RM(4,9) (512,256) ensemble 4x16 3.0 dB max",
+            "value": 592.41,
+            "unit": "us/word",
+            "extra": "305.9% of baseline mean (raw 1003.07 vs 327.91 us/word); 0 / 500 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "GLDPC (1024,513) 2.0 dB",
+            "value": 20.998,
+            "unit": "us/word",
+            "extra": "94.8% of baseline (raw 39.61 vs 41.85 us/word); 6 / 500 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "GLDPC (1024,513) 2.0 dB p99",
+            "value": 227.544,
+            "unit": "us/word",
+            "extra": "1026.8% of baseline mean (raw 426.43 vs 41.85 us/word); 6 / 500 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
+          },
+          {
+            "name": "GLDPC (1024,513) 2.0 dB max",
+            "value": 234.311,
+            "unit": "us/word",
+            "extra": "1057.4% of baseline mean (raw 443.11 vs 41.85 us/word); 6 / 500 word errors; AMD EPYC 9V74 80-Core Processor; rustc 1.99.0 (b940084d7 2026-09-28)"
           }
         ]
       }
