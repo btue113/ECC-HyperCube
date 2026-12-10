@@ -19,13 +19,16 @@ impl ReedMuller {
     }
 
     /// Use `schedule` to pick the automorphism ensemble's tilts (default
-    /// [`TiltSchedule::Random`]). [`TiltSchedule::Adaptive`] makes far fewer word errors
-    /// from `n = 256` up; see its documentation.
+    /// [`TiltSchedule::Adaptive`], which makes far fewer word errors than
+    /// [`TiltSchedule::Random`] from `n = 256` up; see its documentation).
     ///
     /// ```
     /// use ecc_hypercube::{ReedMuller, TiltSchedule};
-    /// let rm = ReedMuller::new(4, 9).unwrap().with_tilt_schedule(TiltSchedule::Adaptive);
+    /// let rm = ReedMuller::new(4, 9).unwrap();
     /// assert_eq!(rm.tilt_schedule(), TiltSchedule::Adaptive);
+    /// // 0.7's random tilts:
+    /// let rm = rm.with_tilt_schedule(TiltSchedule::Random);
+    /// assert_eq!(rm.tilt_schedule(), TiltSchedule::Random);
     /// ```
     pub fn with_tilt_schedule(mut self, schedule: TiltSchedule) -> Self {
         self.code = self.code.with_tilt_schedule(schedule);

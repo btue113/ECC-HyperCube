@@ -36,22 +36,23 @@ const EARLY_STOP_COST_RATIO: f64 = 1.8;
 
 /// How the automorphism ensemble picks each copy's tilt (relabelling of the cube's corners).
 ///
-/// Copy 0 is never tilted, so either schedule is never worse than a single decode.
+/// Copy 0 is never tilted, so either schedule is never worse than a single decode. Both are
+/// deterministic: the same block always gets the same tilts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[non_exhaustive]
 pub enum TiltSchedule {
-    /// Random affine tilts from a fixed seed: the same block always gets the same tilts.
-    #[default]
+    /// Random affine tilts from a fixed seed, as in ecc-hypercube 0.7.
     Random,
-    /// From `n = 256` up, tilts picked per block from the decoder's own feedback: each copy
-    /// folds first along the steps that pair up corners where earlier answers disagreed with
-    /// each other or with the hard decisions (the peaks of their XOR autocorrelation, two
-    /// Walsh–Hadamard transforms). Below `n = 256` it is `Random`.
+    /// The default. From `n = 256` up, tilts picked per block from the decoder's own
+    /// feedback: each copy folds first along the steps that pair up corners where earlier
+    /// answers disagreed with each other or with the hard decisions (the peaks of their XOR
+    /// autocorrelation, two Walsh–Hadamard transforms). Below `n = 256` it is `Random`.
     ///
     /// Measured against `Random` on the same blocks (word errors): (256, 163) 8 copies
     /// L = 1 at 3.5 dB 3645 -> 566 (for 1.5x the time); (512, 256) 8 copies L = 1 at 3 dB
-    /// 588 -> 9; (1024, 386) 32 copies L = 8 at 2.5 dB 358 -> 12, also faster on average
-    /// and at p99.9. Deterministic.
+    /// 588 -> 9; (512, 256) 32 copies L = 8 at 2.25 dB 633 -> 139; (1024, 386) 32 copies
+    /// L = 8 at 2.5 dB 358 -> 11, in about half the time.
+    #[default]
     Adaptive,
 }
 
@@ -145,12 +146,12 @@ impl CubeCode {
             voters,
             list_decoders: Shared::new(RmScratch::new()),
             nested_children: Once::new(),
-            tilts: TiltSchedule::Random,
+            tilts: TiltSchedule::Adaptive,
         })
     }
 
     /// Use `schedule` to pick the automorphism ensemble's tilts (default
-    /// [`TiltSchedule::Random`]).
+    /// [`TiltSchedule::Adaptive`]).
     pub fn with_tilt_schedule(mut self, schedule: TiltSchedule) -> Self {
         self.tilts = schedule;
         // The Plotkin subcodes inherit the schedule when they are built.

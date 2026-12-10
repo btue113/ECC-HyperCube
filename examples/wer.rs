@@ -9,9 +9,11 @@
 //! `dbs` is a comma-separated list of Eb/N0 values in dB, with the rate taken as k/n. Each point
 //! sends random messages until `max_errs` word errors (default 100) or `max_words` words
 //! (default 1,000,000). Time is the decode call only, in µs per word per thread. Threads default
-//! to the core count (at most 8); set `WER_THREADS=1` to time single-thread latency.
+//! to the core count (at most 8); set `WER_THREADS=1` to time single-thread latency. Set
+//! `RM_TILTS=random` to decode the RM ensemble with `TiltSchedule::Random` (0.7's tilts)
+//! instead of the default `TiltSchedule::Adaptive`.
 //! `gldpc-noise` decodes pure noise and counts how often the decoder claims a valid codeword.
-use ecc_hypercube::{GldpcRate, HypercubeGldpc, ReedMuller};
+use ecc_hypercube::{GldpcRate, HypercubeGldpc, ReedMuller, TiltSchedule};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
@@ -158,13 +160,18 @@ fn main() {
                 num(3, 1) as usize,
                 num(4, 8) as usize,
             );
+            let tilts = match std::env::var("RM_TILTS").as_deref() {
+                Ok("adaptive") | Err(_) => TiltSchedule::Adaptive,
+                Ok("random") => TiltSchedule::Random,
+                Ok(other) => panic!("RM_TILTS must be random or adaptive, not {other}"),
+            };
             let probe = ReedMuller::new(r, m).unwrap();
             let (n, k) = (probe.block_len(), probe.message_len());
             for db in dbs(5) {
                 let sigma = sigma(db, n, k);
-                let init = || ReedMuller::new(r, m).unwrap();
+                let init = || ReedMuller::new(r, m).unwrap().with_tilt_schedule(tilts);
                 simulate(
-                    &format!("RM({r},{m}) ({n},{k}) {copies}x{list} {db:.2} dB"),
+                    &format!("RM({r},{m}) ({n},{k}) {copies}x{list} {tilts:?} {db:.2} dB"),
                     num(6, 1_000_000),
                     num(7, 100),
                     init,

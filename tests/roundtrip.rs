@@ -124,8 +124,8 @@ fn disagreement(word: &[bool], llrs: &[f64]) -> f64 {
 fn ensemble_never_worse_than_plain_scl() {
     let mut rng = Rng(0xAE5C);
     for (r, m, db) in [(1, 4, 1.0), (2, 5, 2.0), (3, 7, 2.5), (3, 8, 2.0), (4, 8, 2.5), (3, 9, 1.5)] {
-        let rm = ReedMuller::new(r, m).unwrap();
-        let rma = ReedMuller::new(r, m).unwrap().with_tilt_schedule(TiltSchedule::Adaptive);
+        let rm = ReedMuller::new(r, m).unwrap().with_tilt_schedule(TiltSchedule::Random);
+        let rma = ReedMuller::new(r, m).unwrap();
         let sigma = (1.0 / (2.0 * rm.rate() * 10f64.powf(db / 10.0))).sqrt();
         let mut ensemble_err = 0;
         for _ in 0..200 {
@@ -154,8 +154,8 @@ fn ensemble_never_worse_than_plain_scl() {
 fn certified_decisions_are_maximum_likelihood() {
     let mut rng = Rng(0xCE27);
     for (r, m, db) in [(1, 4, 0.0), (2, 4, 1.0), (1, 5, 0.0), (2, 5, 2.0)] {
-        let rm = ReedMuller::new(r, m).unwrap();
-        let rma = ReedMuller::new(r, m).unwrap().with_tilt_schedule(TiltSchedule::Adaptive);
+        let rm = ReedMuller::new(r, m).unwrap().with_tilt_schedule(TiltSchedule::Random);
+        let rma = ReedMuller::new(r, m).unwrap();
         let k = rm.message_len();
         let codewords: Vec<(Vec<bool>, Vec<bool>)> = (0..1usize << k)
             .map(|i| {
