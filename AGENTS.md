@@ -35,7 +35,9 @@ below. If you skip a check, say which one in your answer.
    before concluding either way.
 6. **Check all four:** error rate; mean and p99.9 time on signal and on pure noise
    (`examples/realtime.rs`); zero allocations when warm (`tests/zero_alloc.rs`); and `no_std`
-   (`cargo build --lib --no-default-features --target thumbv7em-none-eabihf`, as in CI).
+   (`cargo test --release --no-default-features` runs anywhere; CI also runs
+   `cargo build --lib --no-default-features --target thumbv7em-none-eabihf`, which needs
+   `rustup target add thumbv7em-none-eabihf`).
 7. **Never quote a number you did not run or cannot point to** (a CSV row, a doc table, a
    commit message). Quote the setting with it.
 
@@ -63,10 +65,10 @@ Each entry gives the setting it was measured at. Dead at one setting is not dead
 | :--- | :--- | :--- |
 | Two agreeing copies to stop | 18% more word errors at (512, 130) | comment in `src/cube_code.rs` |
 | Four agreements inside the Plotkin decoder (random tilts) | no change at (512, 256), (512, 130), (1024, 386); 6–15% slower | commit `9ee5d19` |
-| Tilts by consecutive field rotations α⁰, α¹, … | more errors than random tilts ((255, 163) `8×1` at 3.5 dB: 5.9e-3 vs 4.1e-3; random rotations tie) | Python model of the folding decoder, 2026-12-09 |
-| Spread tilts in a fixed order | no better than random; worse at (128, 64) `8×1` | measured 2026-12-09 |
-| A distinct first-fold direction per copy | neutral below `n = 512`; −16% at (511, 256) `1×8`, but −5% (noise) at (1023, 386) `32×8` | measured 2026-12-09 |
-| Spread tilts aimed per block from reliabilities and feedback | 38–86% fewer errors, but superseded by the feedback tilts now in `src/`; no gain at (128, 64) at equal time | measured 2026-12-09 |
+| Tilts by consecutive field rotations α⁰, α¹, … | more errors than random tilts ((255, 163) `8×1` at 3.5 dB: 5.9e-3 vs 4.1e-3; random rotations tie) | one-off Python model of the folding decoder, 2026-12-09, not committed |
+| Spread tilts in a fixed order | no better than random; worse at (128, 64) `8×1` | one-off experiment, 2026-12-09, not committed |
+| A distinct first-fold direction per copy | neutral below `n = 512`; −16% at (512, 256) `8×1`, but −5% (noise) at (1024, 386) `32×8` (both punctured, last LLR set to 0) | one-off experiment, 2026-12-09, not committed |
+| Spread tilts aimed per block from reliabilities and feedback | 38–86% fewer errors, but superseded by the feedback tilts now in `src/`; no gain at (128, 64) at equal time | one-off experiment, 2026-12-09, not committed |
 | Feedback tilts pinning two directions, stop after three agreements | correlated copies: (256, 163) `32×8` decoder errors 48 → 103; fixed by five agreements | commit `c26bbf8` |
 | Affine-line LDPC on the 8×8×8 cube (`Ag3LineCode`) | no clear win over `ASCL128` or GLDPC | `docs/ASSESSMENT.md`, tag `ag3-final` |
 
