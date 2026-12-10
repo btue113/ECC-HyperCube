@@ -1,7 +1,7 @@
 //! RM(r, m): the punctured cube code extended with an overall parity bit.
 
 use crate::cube_code::CubeCode;
-use crate::{Bits, Error, RmScratch, SoftDecision};
+use crate::{Bits, Error, RmScratch, SoftDecision, TiltSchedule};
 
 #[derive(Debug)]
 pub struct ReedMuller {
@@ -16,6 +16,25 @@ impl ReedMuller {
             return Err(Error::InvalidOrder { r, m });
         }
         Ok(Self { code: CubeCode::new(m, m - r - 1)?, r, m })
+    }
+
+    /// Use `schedule` to pick the automorphism ensemble's tilts (default
+    /// [`TiltSchedule::Random`]). [`TiltSchedule::Adaptive`] makes far fewer word errors
+    /// from `n = 256` up; see its documentation.
+    ///
+    /// ```
+    /// use ecc_hypercube::{ReedMuller, TiltSchedule};
+    /// let rm = ReedMuller::new(4, 9).unwrap().with_tilt_schedule(TiltSchedule::Adaptive);
+    /// assert_eq!(rm.tilt_schedule(), TiltSchedule::Adaptive);
+    /// ```
+    pub fn with_tilt_schedule(mut self, schedule: TiltSchedule) -> Self {
+        self.code = self.code.with_tilt_schedule(schedule);
+        self
+    }
+
+    /// The schedule the automorphism ensemble picks its tilts with.
+    pub fn tilt_schedule(&self) -> TiltSchedule {
+        self.code.tilt_schedule()
     }
 
     /// k = C(m,0) + C(m,1) + ... + C(m,r)

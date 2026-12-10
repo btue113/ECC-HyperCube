@@ -1,6 +1,6 @@
 //! Encode random messages, flip up to the guaranteed number of bits, decode.
 
-use ecc_hypercube::ReedMuller;
+use ecc_hypercube::{ReedMuller, TiltSchedule};
 
 /// xorshift64*, enough for test data without pulling in a dependency.
 struct Rng(u64);
@@ -123,8 +123,9 @@ fn disagreement(word: &[bool], llrs: &[f64]) -> f64 {
 #[test]
 fn ensemble_never_worse_than_plain_scl() {
     let mut rng = Rng(0xAE5C);
-    for (r, m, db) in [(1, 4, 1.0), (2, 5, 2.0), (3, 7, 2.5), (3, 8, 2.0), (3, 9, 1.5)] {
+    for (r, m, db) in [(1, 4, 1.0), (2, 5, 2.0), (3, 7, 2.5), (3, 8, 2.0), (4, 8, 2.5), (3, 9, 1.5)] {
         let rm = ReedMuller::new(r, m).unwrap();
+        let rma = ReedMuller::new(r, m).unwrap().with_tilt_schedule(TiltSchedule::Adaptive);
         let sigma = (1.0 / (2.0 * rm.rate() * 10f64.powf(db / 10.0))).sqrt();
         let mut ensemble_err = 0;
         for _ in 0..200 {
@@ -138,6 +139,9 @@ fn ensemble_never_worse_than_plain_scl() {
             let ensemble = rm.decode_soft_ensemble(&llrs, 4, 8).unwrap();
             let cost = |msg: &[bool]| disagreement(&rm.encode(msg).unwrap(), &llrs);
             assert!(cost(&ensemble) <= cost(&plain) + 1e-9, "RM({r},{m})");
+            let adaptive = rma.decode_soft_ensemble(&llrs, 4, 8).unwrap();
+            assert!(cost(&adaptive) <= cost(&plain) + 1e-9, "RM({r},{m}) adaptive");
+            assert_eq!(rma.decode_soft_ensemble(&llrs, 4, 8).unwrap(), adaptive, "deterministic");
             ensemble_err += usize::from(ensemble != message);
         }
         assert!(ensemble_err < 200, "RM({r},{m}) ensemble never decoded");
@@ -151,6 +155,7 @@ fn certified_decisions_are_maximum_likelihood() {
     let mut rng = Rng(0xCE27);
     for (r, m, db) in [(1, 4, 0.0), (2, 4, 1.0), (1, 5, 0.0), (2, 5, 2.0)] {
         let rm = ReedMuller::new(r, m).unwrap();
+        let rma = ReedMuller::new(r, m).unwrap().with_tilt_schedule(TiltSchedule::Adaptive);
         let k = rm.message_len();
         let codewords: Vec<(Vec<bool>, Vec<bool>)> = (0..1usize << k)
             .map(|i| {
@@ -174,6 +179,8 @@ fn certified_decisions_are_maximum_likelihood() {
                 rm.decode_soft_checked(&llrs, 4).unwrap(),
                 rm.decode_soft_ensemble_checked(&llrs, 1, 8).unwrap(),
                 rm.decode_soft_ensemble_checked(&llrs, 4, 4).unwrap(),
+                rma.decode_soft_ensemble_checked(&llrs, 1, 8).unwrap(),
+                rma.decode_soft_ensemble_checked(&llrs, 4, 4).unwrap(),
             ];
             for d in decisions {
                 assert!((d.cost - cost(&rm.encode(&d.message).unwrap())).abs() < 1e-9);

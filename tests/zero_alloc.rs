@@ -1,6 +1,6 @@
 //! Decoding allocates nothing once the caller's scratch (and output) have grown to the code's
 //! sizes. A counting global allocator checks every decoder that promises this.
-use ecc_hypercube::{EgCyclic, GldpcRate, HypercubeGldpc, ReedMuller, RmScratch, SoftDecision};
+use ecc_hypercube::{EgCyclic, GldpcRate, HypercubeGldpc, ReedMuller, RmScratch, SoftDecision, TiltSchedule};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
@@ -79,7 +79,8 @@ fn rm_ensemble_into_allocates_nothing_when_warm() {
         (4, 8, 8, 4, 0.85),
         (4, 9, 16, 4, 1.0),
     ] {
-        let rm = ReedMuller::new(r, m).unwrap();
+      for schedule in [TiltSchedule::Random, TiltSchedule::Adaptive] {
+        let rm = ReedMuller::new(r, m).unwrap().with_tilt_schedule(schedule);
         let k = rm.message_len();
         let ws = words(
             |g| {
@@ -104,8 +105,9 @@ fn rm_ensemble_into_allocates_nothing_when_warm() {
         });
         assert_eq!(
             n, 0,
-            "RM({r}, {m}) {copies}x{list}: {n} allocations in 100 warm decodes"
+            "RM({r}, {m}) {copies}x{list} {schedule:?}: {n} allocations in 100 warm decodes"
         );
+      }
     }
 }
 

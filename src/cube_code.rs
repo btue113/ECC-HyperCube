@@ -34,6 +34,27 @@ const NEST_LEVELS: u32 = 1;
 /// zero errors across all 10 configs (L = 4 and L = 8) for a 1.1-1.85x speedup.
 const EARLY_STOP_COST_RATIO: f64 = 1.8;
 
+/// How the automorphism ensemble picks each copy's tilt (relabelling of the cube's corners).
+///
+/// Copy 0 is never tilted, so either schedule is never worse than a single decode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum TiltSchedule {
+    /// Random affine tilts from a fixed seed: the same block always gets the same tilts.
+    #[default]
+    Random,
+    /// From `n = 256` up, tilts picked per block from the decoder's own feedback: each copy
+    /// folds first along the steps that pair up corners where earlier answers disagreed with
+    /// each other or with the hard decisions (the peaks of their XOR autocorrelation, two
+    /// Walsh–Hadamard transforms). Below `n = 256` it is `Random`.
+    ///
+    /// Measured against `Random` on the same blocks (word errors): (256, 163) 8 copies
+    /// L = 1 at 3.5 dB 3645 -> 566 (for 1.5x the time); (512, 256) 8 copies L = 1 at 3 dB
+    /// 588 -> 9; (1024, 386) 32 copies L = 8 at 2.5 dB 358 -> 12, also faster on average
+    /// and at p99.9. Deterministic.
+    Adaptive,
+}
+
 #[derive(Debug)]
 pub struct CubeCode {
     cw_dims: u32,
@@ -57,6 +78,8 @@ pub struct CubeCode {
     /// Lazily constructed Plotkin subcodes `(RM(r-1, m-1), RM(r, m-1))` for nested
     /// automorphism-ensemble decoding when `cw_dims >= 9`.
     nested_children: Once<Box<(CubeCode, CubeCode)>>,
+    /// How ensemble copies are tilted.
+    tilts: TiltSchedule,
 }
 
 impl CubeCode {
@@ -122,7 +145,22 @@ impl CubeCode {
             voters,
             list_decoders: Shared::new(RmScratch::new()),
             nested_children: Once::new(),
+            tilts: TiltSchedule::Random,
         })
+    }
+
+    /// Use `schedule` to pick the automorphism ensemble's tilts (default
+    /// [`TiltSchedule::Random`]).
+    pub fn with_tilt_schedule(mut self, schedule: TiltSchedule) -> Self {
+        self.tilts = schedule;
+        // The Plotkin subcodes inherit the schedule when they are built.
+        self.nested_children = Once::new();
+        self
+    }
+
+    /// The schedule the automorphism ensemble picks its tilts with.
+    pub fn tilt_schedule(&self) -> TiltSchedule {
+        self.tilts
     }
 
     pub fn data_len(&self) -> usize {
@@ -563,7 +601,11 @@ impl CubeCode {
     }
 
     /// Automorphism-ensemble SCL on the whole cube: copy 0 is the identity, the rest are
-    /// random affine relabellings.
+    /// affine relabellings: random ones, or with [`TiltSchedule::Adaptive`] for
+    /// `cw_dims >= 8` (`n >= 256`), ones whose top two folding directions are the
+    /// XOR-autocorrelation peaks of earlier competing codeword diffs plus the best word's
+    /// residual hard flips (no channel LLR magnitudes). Their setup is deferred until copy 0
+    /// fails to stop early.
     fn decode_vertices_flat(
         &self,
         y: &[f64],
@@ -573,11 +615,27 @@ impl CubeCode {
         scratch: &mut RmScratch,
     ) -> (f64, f64, f64, bool) {
         let n = self.cw_len + 1;
+        let m = self.cw_dims as usize;
         let min_distance = 1usize << (self.p_dims + 1);
+        let use_feedback =
+            self.tilts == TiltSchedule::Adaptive && self.cw_dims >= 8 && ensemble_size > 1;
+        // Feedback copies share their top folding directions, so they agree on wrong words
+        // far more often than random copies and need five agreements to stop: at (256, 163)
+        // 32x8 3 dB three gave 103 decoder errors and five 22; inside the Plotkin decoder at
+        // (512, 256) 32x8 2.25 dB, 187 and 135.
+        let agreements_needed = if use_feedback { 5 } else { 3 };
         let mut word = scratch.take_bools(0);
         let mut perm = scratch.take_u32s(n);
         let mut y_perm = scratch.take_f64s(n);
         let mut agreeing = scratch.take_f64s(0);
+        // Pop feedback buffers lazily (size 0) before borrowing `decoder` from `scratch`;
+        // easy blocks that early-exit at copy 0 pay zero initialization cost.
+        let mut alt = if use_feedback { scratch.take_bools(0) } else { Vec::new() };
+        let mut cand = if use_feedback { scratch.take_bools(0) } else { Vec::new() };
+        let mut used_tops = if use_feedback { scratch.take_bools(0) } else { Vec::new() };
+        let mut diff = if use_feedback { scratch.take_f32s(0) } else { Vec::new() };
+        let mut flip_ind = if use_feedback { scratch.take_f32s(0) } else { Vec::new() };
+        let mut scores = if use_feedback { scratch.take_f32s(0) } else { Vec::new() };
         let decoder = scratch.decoder(self.cw_dims, list_size);
         // A fixed seed keeps decoding deterministic.
         let mut seed = 0x9E37_79B9_7F4A_7C15u64;
@@ -590,11 +648,51 @@ impl CubeCode {
         // `pruned_min`, so the best word is maximum likelihood once it costs no more than
         // the largest of these bounds.
         let mut pruned_bound = 0.0f64;
+        let mut feedback_init = false;
+        let mut scores_ready = false;
+        let mut dirty = false;
+        let mut best_improved = false;
         for copy in 0..ensemble_size {
             if copy == 0 {
-                for x in 0..n {
-                    perm[x] = x as u32;
+                for (x, slot) in perm.iter_mut().enumerate() {
+                    *slot = x as u32;
                 }
+            } else if use_feedback {
+                if !feedback_init {
+                    cand.resize(n, false);
+                    used_tops.resize(n, false);
+                    used_tops[1 << (m - 1)] = true;
+                    diff.resize(n, 0.0);
+                    flip_ind.resize(n, 0.0);
+                    scores.resize(n, 0.0);
+                    if decoder.paths() > 1 {
+                        decoder.word(1, &mut alt);
+                        for (dx, (&cb, &ca)) in diff.iter_mut().zip(best.iter().zip(&alt)) {
+                            if cb != ca {
+                                *dx += 1.0;
+                            }
+                        }
+                    }
+                    for (fx, (&b, &lx)) in flip_ind.iter_mut().zip(best.iter().zip(y)) {
+                        *fx = if b != (lx > 0.0) { 1.0 } else { 0.0 };
+                    }
+                    dirty = true;
+                    best_improved = true;
+                    feedback_init = true;
+                }
+                next_feedback_perm(
+                    self.cw_dims,
+                    copy,
+                    &diff,
+                    &flip_ind,
+                    &mut scores,
+                    &mut used_tops,
+                    &mut scores_ready,
+                    &mut dirty,
+                    &mut best_improved,
+                    &mut seed,
+                    &mut perm,
+                );
             } else {
                 let columns = random_invertible(self.cw_dims, &mut seed);
                 perm[0] = (splitmix64(&mut seed) as u32) & (self.cw_len as u32);
@@ -614,28 +712,57 @@ impl CubeCode {
             decoder.word(0, &mut word);
             let mut cost = 0.0;
             let mut flips = 0usize;
-            for (&c, &l) in word.iter().zip(&y_perm) {
-                if c != (l > 0.0) {
-                    cost += l.abs();
-                    flips += 1;
+            if feedback_init {
+                for (&c, &p) in word.iter().zip(&perm) {
+                    let l = y[p as usize];
+                    cand[p as usize] = c;
+                    if c != (l > 0.0) {
+                        cost += l.abs();
+                        flips += 1;
+                    }
+                }
+                if cand != best {
+                    for (dx, (&cb, &cc)) in diff.iter_mut().zip(best.iter().zip(&cand)) {
+                        if cb != cc {
+                            *dx += 1.0;
+                            dirty = true;
+                        }
+                    }
+                }
+            } else {
+                for (&c, &l) in word.iter().zip(&y_perm) {
+                    if c != (l > 0.0) {
+                        cost += l.abs();
+                        flips += 1;
+                    }
                 }
             }
+            let same_as_best = if feedback_init {
+                cand == best
+            } else {
+                word.iter().zip(&perm).all(|(&c, &p)| c == best[p as usize])
+            };
             if cost < best_cost - 1e-9 {
                 runner_up_cost = runner_up_cost.min(best_cost);
                 best_cost = cost;
                 best_flips = flips;
-                for (&c, &p) in word.iter().zip(&perm) {
-                    best[p as usize] = c;
+                if feedback_init {
+                    best.copy_from_slice(&cand);
+                    for (fx, (&b, &lx)) in flip_ind.iter_mut().zip(best.iter().zip(y)) {
+                        *fx = if b != (lx > 0.0) { 1.0 } else { 0.0 };
+                    }
+                    dirty = true;
+                    best_improved = true;
+                } else {
+                    for (&c, &p) in word.iter().zip(&perm) {
+                        best[p as usize] = c;
+                    }
                 }
                 distance_certified = is_ml_certified(best, y, min_distance, &mut agreeing);
                 agreements = 1;
-            } else if cost <= best_cost + 1e-9
-                && word.iter().zip(&perm).all(|(&c, &p)| c == best[p as usize])
-            {
+            } else if cost <= best_cost + 1e-9 && same_as_best {
                 agreements += 1;
-            } else if cost > best_cost + 1e-9
-                || word.iter().zip(&perm).any(|(&c, &p)| c != best[p as usize])
-            {
+            } else if cost > best_cost + 1e-9 || !same_as_best {
                 runner_up_cost = runner_up_cost.min(cost);
             }
             // Stop when the best word is proven maximum likelihood. Two cheap heuristics
@@ -649,7 +776,8 @@ impl CubeCode {
                 || best_cost <= pruned_bound
                 || best_flips < self.needed_votes
                 || (list_size >= 4
-                    && (agreements >= 3 || runner_up_cost > EARLY_STOP_COST_RATIO * best_cost))
+                    && (agreements >= agreements_needed
+                        || runner_up_cost > EARLY_STOP_COST_RATIO * best_cost))
             {
                 break;
             }
@@ -658,6 +786,14 @@ impl CubeCode {
         scratch.put_u32s(perm);
         scratch.put_f64s(y_perm);
         scratch.put_f64s(agreeing);
+        if use_feedback {
+            scratch.put_bools(alt);
+            scratch.put_bools(cand);
+            scratch.put_bools(used_tops);
+            scratch.put_f32s(diff);
+            scratch.put_f32s(flip_ind);
+            scratch.put_f32s(scores);
+        }
         (best_cost, runner_up_cost, pruned_bound, distance_certified)
     }
 
@@ -696,9 +832,11 @@ impl CubeCode {
             .nested_children
             .get_or_init(|| {
                 let u = CubeCode::new(self.cw_dims - 1, self.p_dims)
-                    .expect("valid RM(r-1, m-1) subcode");
+                    .expect("valid RM(r-1, m-1) subcode")
+                    .with_tilt_schedule(self.tilts);
                 let v = CubeCode::new(self.cw_dims - 1, self.p_dims - 1)
-                    .expect("valid RM(r, m-1) subcode");
+                    .expect("valid RM(r, m-1) subcode")
+                    .with_tilt_schedule(self.tilts);
                 Box::new((u, v))
             })
             .as_ref();
@@ -719,12 +857,41 @@ impl CubeCode {
         let mut c1_word = scratch.take_bools(half);
         let mut cand = scratch.take_bools(n);
         let mut agreeing = scratch.take_f64s(0);
+        let adaptive = self.tilts == TiltSchedule::Adaptive;
+        let len = if adaptive { n } else { 0 };
+        let mut used_tops = scratch.take_bools(len);
+        let mut diff = scratch.take_f32s(len);
+        let mut flip_ind = scratch.take_f32s(len);
+        let mut scores = scratch.take_f32s(len);
+        if adaptive {
+            used_tops[1 << (self.cw_dims - 1)] = true;
+            for (fx, (&b, &lx)) in flip_ind.iter_mut().zip(best.iter().zip(y)) {
+                *fx = if b != (lx > 0.0) { 1.0 } else { 0.0 };
+            }
+        }
+        let mut scores_ready = false;
+        let mut dirty = true;
+        let mut best_improved = true;
 
         for copy in 0..ensemble_size - 1 {
             if copy == 0 {
-                for x in 0..n {
-                    perm[x] = x as u32;
+                for (x, slot) in perm.iter_mut().enumerate() {
+                    *slot = x as u32;
                 }
+            } else if adaptive {
+                next_feedback_perm(
+                    self.cw_dims,
+                    copy,
+                    &diff,
+                    &flip_ind,
+                    &mut scores,
+                    &mut used_tops,
+                    &mut scores_ready,
+                    &mut dirty,
+                    &mut best_improved,
+                    &mut seed,
+                    &mut perm,
+                );
             } else if copy < self.cw_dims as usize {
                 // Swap the top axis with axis `cw_dims - 1 - copy` so the first `m`
                 // outer copies try all `m` distinct coordinate hyperplane splits.
@@ -735,10 +902,7 @@ impl CubeCode {
                     columns[b] = 1u32 << b;
                 }
                 columns.swap(top as usize, other as usize);
-                perm[0] = 0;
-                for x in 1..n {
-                    perm[x] = perm[x & (x - 1)] ^ columns[x.trailing_zeros() as usize];
-                }
+                fill_linear_perm(&mut perm, &columns);
             } else {
                 let columns = random_invertible(self.cw_dims, &mut seed);
                 perm[0] = (splitmix64(&mut seed) as u32) & (self.cw_len as u32);
@@ -786,11 +950,27 @@ impl CubeCode {
                 }
             }
 
+            if adaptive && cand != best {
+                for (dx, (&cb, &cc)) in diff.iter_mut().zip(best.iter().zip(&cand)) {
+                    if cb != cc {
+                        *dx += 1.0;
+                        dirty = true;
+                    }
+                }
+            }
+
             if cost < best_cost - 1e-9 {
                 runner_up_cost = runner_up_cost.min(best_cost);
                 best_cost = cost;
                 best_flips = flips;
                 best.copy_from_slice(&cand);
+                if adaptive {
+                    for (fx, (&b, &lx)) in flip_ind.iter_mut().zip(best.iter().zip(y)) {
+                        *fx = if b != (lx > 0.0) { 1.0 } else { 0.0 };
+                    }
+                    dirty = true;
+                    best_improved = true;
+                }
                 distance_certified = is_ml_certified(best, y, min_distance, &mut agreeing);
                 agreements = 1;
             } else if cost <= best_cost + 1e-9 && cand == best {
@@ -814,6 +994,10 @@ impl CubeCode {
         scratch.put_bools(c1_word);
         scratch.put_bools(cand);
         scratch.put_f64s(agreeing);
+        scratch.put_bools(used_tops);
+        scratch.put_f32s(diff);
+        scratch.put_f32s(flip_ind);
+        scratch.put_f32s(scores);
         (best_cost, runner_up_cost, pruned_bound, distance_certified)
     }
 
@@ -913,6 +1097,7 @@ pub struct RmScratch {
     // rather than fixed fields because the Plotkin recursion needs one set per level).
     // Once they have grown to a code's sizes, ensemble decoding allocates only its result.
     f64s: Vec<Vec<f64>>,
+    f32s: Vec<Vec<f32>>,
     bools: Vec<Vec<bool>>,
     u32s: Vec<Vec<u32>>,
 }
@@ -947,6 +1132,18 @@ impl RmScratch {
         self.f64s.push(v);
     }
 
+    /// A pooled buffer of `len` `f32` zeros; hand it back with `put_f32s`.
+    fn take_f32s(&mut self, len: usize) -> Vec<f32> {
+        let mut v = self.f32s.pop().unwrap_or_default();
+        v.clear();
+        v.resize(len, 0.0);
+        v
+    }
+
+    fn put_f32s(&mut self, v: Vec<f32>) {
+        self.f32s.push(v);
+    }
+
     /// A pooled buffer of `len` `false`s; hand it back with `put_bools`.
     fn take_bools(&mut self, len: usize) -> Vec<bool> {
         let mut v = self.bools.pop().unwrap_or_default();
@@ -972,6 +1169,18 @@ impl RmScratch {
     }
 }
 
+fn try_insert_pivot(basis: &mut [u32; 32], mut c: u32) -> bool {
+    while c != 0 {
+        let top = 31 - c.leading_zeros() as usize;
+        if basis[top] == 0 {
+            basis[top] = c;
+            return true;
+        }
+        c ^= basis[top];
+    }
+    false
+}
+
 /// A random invertible `dims x dims` matrix over GF(2), as its columns (the first `dims`
 /// entries; `dims <= 32`).
 fn random_invertible(dims: u32, seed: &mut u64) -> [u32; 32] {
@@ -983,22 +1192,165 @@ fn random_invertible(dims: u32, seed: &mut u64) -> [u32; 32] {
         }
         // Gaussian elimination on a copy: invertible iff every column adds a new pivot.
         let mut basis = [0u32; 32];
-        let independent = columns[..dims as usize].iter().all(|&c| {
-            let mut c = c;
-            while c != 0 {
-                let top = 31 - c.leading_zeros() as usize;
-                if basis[top] == 0 {
-                    basis[top] = c;
-                    return true;
-                }
-                c ^= basis[top];
-            }
-            false
+        if columns[..dims as usize].iter().all(|&c| try_insert_pivot(&mut basis, c)) {
+            return columns;
+        }
+    }
+}
+
+/// Complete `columns[0..fill_len]` with random `dims`-bit vectors linearly independent of
+/// `basis` and each other.
+fn complete_random_columns(
+    dims: u32,
+    fill_len: usize,
+    init_cols: [u32; 32],
+    init_basis: [u32; 32],
+    seed: &mut u64,
+) -> [u32; 32] {
+    let mask = ((1u64 << dims) - 1) as u32;
+    loop {
+        let mut columns = init_cols;
+        let mut basis = init_basis;
+        let independent = columns[..fill_len].iter_mut().all(|slot| {
+            let c = splitmix64(seed) as u32 & mask;
+            *slot = c;
+            try_insert_pivot(&mut basis, c)
         });
         if independent {
             return columns;
         }
     }
+}
+
+/// Random invertible `dims x dims` matrix over GF(2) with `columns[dims - 1] = top0` and
+/// `columns[dims - 2] = top1` (`top0 != top1`, both non-zero).
+fn random_invertible_with_top2(dims: u32, top0: u32, top1: u32, seed: &mut u64) -> [u32; 32] {
+    debug_assert!(dims >= 2 && top0 != 0 && top1 != 0 && top0 != top1);
+    let m = dims as usize;
+    let mut cols = [0u32; 32];
+    let mut basis = [0u32; 32];
+    cols[m - 1] = top0;
+    cols[m - 2] = top1;
+    let ok0 = try_insert_pivot(&mut basis, top0);
+    let ok1 = try_insert_pivot(&mut basis, top1);
+    debug_assert!(ok0 && ok1);
+    complete_random_columns(dims, m - 2, cols, basis, seed)
+}
+
+/// Fill `perm[x] = A x` (`b = 0`), built from `x` with its lowest 1-digit cleared.
+fn fill_linear_perm(perm: &mut [u32], columns: &[u32; 32]) {
+    perm[0] = 0;
+    for x in 1..perm.len() {
+        perm[x] = perm[x & (x - 1)] ^ columns[x.trailing_zeros() as usize];
+    }
+}
+
+fn wht_inplace(v: &mut [f32]) {
+    let mut half = 1;
+    while half < v.len() {
+        for block in v.chunks_exact_mut(2 * half) {
+            let (lo, hi) = block.split_at_mut(half);
+            for (a, b) in lo.iter_mut().zip(hi.iter_mut()) {
+                let (x, y) = (*a, *b);
+                *a = x + y;
+                *b = x - y;
+            }
+        }
+        half *= 2;
+    }
+}
+
+/// Score every folding step `d` by the XOR autocorrelation of `diff_norm + flips_norm`
+/// (binary competing-codeword diffs and binary residual hard flips; zero LLR magnitudes).
+fn compute_feedback_scores(diff: &[f32], flips: &[f32], scores: &mut [f32]) -> bool {
+    let max_d = diff.iter().copied().fold(0.0f32, f32::max);
+    let max_f = flips.iter().copied().fold(0.0f32, f32::max);
+    if max_d == 0.0 && max_f == 0.0 {
+        return false;
+    }
+    let inv_d = if max_d > 0.0 { 1.0 / max_d } else { 0.0 };
+    let inv_f = if max_f > 0.0 { 1.0 / max_f } else { 0.0 };
+    for ((dst, &d), &f) in scores.iter_mut().zip(diff).zip(flips) {
+        *dst = d * inv_d + f * inv_f;
+    }
+    wht_inplace(scores);
+    for v in scores.iter_mut() {
+        *v *= *v;
+    }
+    wht_inplace(scores);
+    true
+}
+
+/// Pick the best unused step `d0` and the best distinct step `d1` (any two distinct
+/// non-zero vectors in `GF(2)^m` are linearly independent), scanning without `%`.
+fn pick_top_two_independent(scores: &[f32], used_tops: &mut [bool], copy: usize) -> [u32; 2] {
+    let n = scores.len();
+    if used_tops[1..].iter().all(|&u| u) {
+        used_tops[1..].fill(false);
+    }
+    let start0 = (copy * 37) % (n - 1) + 1;
+    let mut best_d0 = 0usize;
+    let mut best_s0 = f32::NEG_INFINITY;
+    for (d, (&s, &used)) in scores.iter().zip(used_tops.iter()).enumerate().skip(start0) {
+        if !used && s > best_s0 {
+            best_s0 = s;
+            best_d0 = d;
+        }
+    }
+    for (d, (&s, &used)) in scores[..start0].iter().zip(used_tops.iter()).enumerate().skip(1) {
+        if !used && s > best_s0 {
+            best_s0 = s;
+            best_d0 = d;
+        }
+    }
+    used_tops[best_d0] = true;
+
+    let start1 = (copy * 37 + 13) % (n - 1) + 1;
+    let mut best_d1 = 0usize;
+    let mut best_s1 = f32::NEG_INFINITY;
+    for (d, &s) in scores.iter().enumerate().skip(start1) {
+        if d != best_d0 && s > best_s1 {
+            best_s1 = s;
+            best_d1 = d;
+        }
+    }
+    for (d, &s) in scores[..start1].iter().enumerate().skip(1) {
+        if d != best_d0 && s > best_s1 {
+            best_s1 = s;
+            best_d1 = d;
+        }
+    }
+    [best_d0 as u32, best_d1 as u32]
+}
+
+/// Choose the permutation for feedback copy `copy >= 1`, throttling WHT refreshes once past
+/// copy 4 unless `best` strictly improved.
+#[allow(clippy::too_many_arguments)]
+fn next_feedback_perm(
+    dims: u32,
+    copy: usize,
+    diff: &[f32],
+    flip_ind: &[f32],
+    scores: &mut [f32],
+    used_tops: &mut [bool],
+    scores_ready: &mut bool,
+    dirty: &mut bool,
+    best_improved: &mut bool,
+    seed: &mut u64,
+    perm: &mut [u32],
+) {
+    if *dirty && (*best_improved || copy <= 4 || (copy & 3) == 0) {
+        *scores_ready = compute_feedback_scores(diff, flip_ind, scores);
+        *dirty = false;
+        *best_improved = false;
+    }
+    let columns = if *scores_ready {
+        let [top0, top1] = pick_top_two_independent(scores, used_tops, copy);
+        random_invertible_with_top2(dims, top0, top1, seed)
+    } else {
+        random_invertible(dims, seed)
+    };
+    fill_linear_perm(perm, &columns);
 }
 
 fn splitmix64(state: &mut u64) -> u64 {
@@ -1277,6 +1629,39 @@ mod tests {
         for &(m, p, db) in &[(7u32, 3u32, 2.5), (7, 3, 3.0), (7, 3, 3.5), (8, 3, 3.0), (8, 3, 3.5), (8, 5, 2.0), (8, 5, 2.5)] {
             let (frames, fast, flat, differ) = first_pass_vs_flat(m, p, db, 8, 8, 200_000);
             println!("m = {m}, p = {p}, {db} dB: first pass {fast}, flat {flat} word errors, {differ} differ, of {frames}");
+        }
+    }
+
+    #[test]
+    fn feedback_tilt_helpers_are_exact_and_full_rank() {
+        let mut seed = 0xCAFE_BABE_1234_5678u64;
+        let n = 16usize;
+        let diff: Vec<f32> = (0..n).map(|_| (splitmix64(&mut seed) % 5) as f32).collect();
+        let flips: Vec<f32> = (0..n).map(|_| if splitmix64(&mut seed) & 3 == 0 { 1.0 } else { 0.0 }).collect();
+        let mut scores = vec![0.0f32; n];
+        assert!(compute_feedback_scores(&diff, &flips, &mut scores));
+
+        let max_d = diff.iter().copied().fold(0.0f32, f32::max);
+        let max_f = flips.iter().copied().fold(0.0f32, f32::max);
+        let w: Vec<f32> = diff.iter().zip(&flips).map(|(&d, &f)| d / max_d + f / max_f).collect();
+        for d in 1..n {
+            let brute: f32 = (0..n).map(|x| w[x] * w[x ^ d]).sum();
+            assert!((scores[d] / n as f32 - brute).abs() < 1e-4);
+        }
+
+        let mut used = vec![false; n];
+        used[8] = true;
+        let [top0, top1] = pick_top_two_independent(&scores, &mut used, 1);
+        assert_ne!(top0, 0);
+        assert_ne!(top1, 0);
+        assert_ne!(top0, top1);
+
+        let cols = random_invertible_with_top2(4, top0, top1, &mut seed);
+        assert_eq!(cols[3], top0);
+        assert_eq!(cols[2], top1);
+        let mut basis = [0u32; 32];
+        for &c in &cols[..4] {
+            assert!(try_insert_pivot(&mut basis, c), "matrix not full rank");
         }
     }
 }

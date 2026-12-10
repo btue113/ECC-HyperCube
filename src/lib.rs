@@ -44,7 +44,7 @@ mod list_decoder;
 pub mod llr_scale;
 pub mod reed_muller;
 
-pub use cube_code::{CubeCode, RmScratch, SoftDecision};
+pub use cube_code::{CubeCode, RmScratch, SoftDecision, TiltSchedule};
 pub use eg_cyclic::{EgCyclic, EgDecision, EgPackedDecision};
 pub use gldpc::{GldpcDecision, GldpcRate, GldpcScratch, HypercubeGldpc};
 pub use hypercube::HyperCube;
