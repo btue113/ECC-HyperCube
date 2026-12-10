@@ -597,7 +597,7 @@ impl CubeCode {
                 scratch,
             );
         }
-        self.decode_vertices_flat(y, list_size, ensemble_size, best, scratch)
+        self.decode_vertices_flat(y, list_size, ensemble_size, nest_levels == NEST_LEVELS, best, scratch)
     }
 
     /// Automorphism-ensemble SCL on the whole cube: copy 0 is the identity, the rest are
@@ -611,6 +611,7 @@ impl CubeCode {
         y: &[f64],
         list_size: usize,
         ensemble_size: usize,
+        top_level: bool,
         best: &mut [bool],
         scratch: &mut RmScratch,
     ) -> (f64, f64, f64, bool) {
@@ -622,8 +623,17 @@ impl CubeCode {
         // Feedback copies share their top folding directions, so they agree on wrong words
         // far more often than random copies and need five agreements to stop: at (256, 163)
         // 32x8 3 dB three gave 103 decoder errors and five 22; inside the Plotkin decoder at
-        // (512, 256) 32x8 2.25 dB, 187 and 135.
-        let agreements_needed = if use_feedback { 5 } else { 3 };
+        // (512, 256) 32x8 2.25 dB, 187 and 135. Random copies need four in a top-level
+        // ensemble (n <= 256; at (128, 64) 32x8 2.5 dB three gave 97 decoder errors and four
+        // 25, at (256, 163) 32x8 3 dB 96 and 46) but three inside the Plotkin decoder, where
+        // four changed nothing at n = 512 and 1024 and cost 6-15% more time.
+        let agreements_needed = if use_feedback {
+            5
+        } else if top_level {
+            4
+        } else {
+            3
+        };
         let mut word = scratch.take_bools(0);
         let mut perm = scratch.take_u32s(n);
         let mut y_perm = scratch.take_f64s(n);
@@ -817,7 +827,7 @@ impl CubeCode {
         scratch: &mut RmScratch,
     ) -> (f64, f64, f64, bool) {
         let (mut best_cost, mut runner_up_cost, pruned_bound, mut distance_certified) =
-            self.decode_vertices_flat(y, list_size, 1, best, scratch);
+            self.decode_vertices_flat(y, list_size, 1, true, best, scratch);
         let mut best_flips = best.iter().zip(y).filter(|&(&c, &l)| c != (l > 0.0)).count();
         if distance_certified
             || best_cost <= pruned_bound
@@ -1600,7 +1610,7 @@ mod tests {
                 .collect();
             let (fast_cost, _, fast_pruned, fast_dist) =
                 code.decode_vertices_ensemble(&y, list, copies, NEST_LEVELS, &mut fast_word, &mut scratch);
-            let (flat_cost, _, _, _) = code.decode_vertices_flat(&y, list, copies, &mut flat_word, &mut scratch);
+            let (flat_cost, _, _, _) = code.decode_vertices_flat(&y, list, copies, true, &mut flat_word, &mut scratch);
             if fast_dist || fast_cost <= fast_pruned {
                 assert!(fast_cost <= flat_cost + 1e-9, "certified first-pass word costs more than the flat ensemble's");
             }
