@@ -95,10 +95,10 @@ Real-time receivers are sized for the slowest block, and a silent wrong answer c
 
 | Decoder | `n` | Mean | p99.9 | Worst case | Wrong answers passed as valid | Noise accepted |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| RM ensemble | 128 / 256 / 512 | 2.3 / 7.4 / 90 µs | 23 / 65 / 612 µs | 38 / 89 / 3,024 µs | 21 of 21 | 100% |
-| `HypercubeGldpc` | 512 / 1024 / 2048 | 4.9 / 15 / 40 µs | 17 / 45 / 107 µs | 149 / 283 / 558 µs | 0 of 40 | 0% |
-| Polar `SCL8` + CRC-11 | 128 / 256 / 512 / 1024 / 2048 | 9.7 / 18 / 31 / 58 / 112 µs | 16 / 24 / 41 / 73 / 133 µs | 18 / 31 / 76 / 94 / 186 µs | 1 of 55 | 0.3% |
-| Polar `ASCL128` + CRC-11 | 128 / 256 / 512 / 1024 / 2048 | 1.4 / 2.3 / 4.0 / 7.4 / 14 µs | 25 / 39 / 70 / 66 / 118 µs | 0.52 / 1.0 / 1.8 / 3.4 / 6.8 ms | 17 of 47 | 6.5% |
+| RM ensemble | 128 / 256 / 512 | 2.2 / 8.7 / 140 µs | 22 / 70 / 1,184 µs | 35 / 85 / 3,643 µs | 30 of 30 | 100% |
+| `HypercubeGldpc` | 512 / 1024 / 2048 | 5.0 / 15 / 41 µs | 17 / 46 / 110 µs | 163 / 303 / 615 µs | 0 of 40 | 0% |
+| Polar `SCL8` + CRC-11 | 128 / 256 / 512 / 1024 / 2048 | 9.7 / 18 / 31 / 58 / 113 µs | 17 / 26 / 46 / 83 / 166 µs | 19 / 35 / 53 / 100 / 201 µs | 1 of 55 | 0.3% |
+| Polar `ASCL128` + CRC-11 | 128 / 256 / 512 / 1024 / 2048 | 1.4 / 2.3 / 3.9 / 7.4 / 14 µs | 27 / 39 / 70 / 66 / 125 µs | 0.54 / 1.0 / 1.9 / 3.4 / 7.5 ms | 17 of 47 | 6.5% |
 
 `SCL8` has the shortest worst case, `ASCL128` the fastest average but the longest worst case and the weakest detection, and GLDPC is the only decoder here with no wrong answer accepted. The work each decoder does per block, and how the iteration cap, an outer CRC and the ML certificate change these numbers: [real-time results](docs/RESULTS.md#real-time-behaviour).
 

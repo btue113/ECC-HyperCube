@@ -260,8 +260,8 @@ fn main() {
     // returns a codeword, so every error is undetected and every noise block is "valid".
     for &(r, m, copies, db, words, noise) in &[
         (3u32, 7u32, 8usize, 3.5, 200_000.0, 5_000.0),
-        (4, 8, 8, 3.6, 100_000.0, 3_000.0),
-        (4, 9, 16, 2.7, 20_000.0, 1_000.0),
+        (4, 8, 8, 3.4, 100_000.0, 3_000.0),
+        (4, 9, 16, 2.4, 20_000.0, 1_000.0),
     ] {
         let (n, k, trial) = rm_trial(r, m, copies, 4, db);
         let label = format!("RM ensemble {copies}×4");

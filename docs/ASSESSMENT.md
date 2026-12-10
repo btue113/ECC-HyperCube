@@ -23,22 +23,22 @@ Each decoder at its own WER `10⁻⁴` point: distance from the finite-length li
 | (128, 64) | RM ensemble `32×8` | **0.58 dB** | 2.8 µs | 35 µs |
 | | RM ensemble `8×4` | 0.60 dB | 2.2 µs | 22 µs |
 | | Polar `ASCL128` | 0.72 dB | **1.3 µs** | 24 µs |
-| | Polar `SCL8` | 1.18 dB | 9.6 µs | **15 µs** |
+| | Polar `SCL8` | 1.18 dB | 9.5 µs | **14 µs** |
 | (256, 163) | RM ensemble `32×8` | **0.51 dB** | 19 µs | 126 µs |
 | | RM ensemble `8×4` | 0.66 dB | 9.3 µs | 75 µs |
 | | Polar `ASCL128` | 0.84 dB | **2.3 µs** | 40 µs |
-| | Polar `SCL8` | 1.07 dB | 17 µs | **24 µs** |
+| | Polar `SCL8` | 1.07 dB | 18 µs | **23 µs** |
 | (512, 256) | RM ensemble `32×8` | **0.55 dB** | 242 µs | 2,237 µs |
 | | RM ensemble `16×4` | 0.69 dB | 142 µs | 1,171 µs |
-| | `HypercubeGldpc` (512, 257) | 1.21 dB | 4.9 µs | **15 µs** |
+| | `HypercubeGldpc` (512, 257) | 1.21 dB | 5.0 µs | **15 µs** |
 | | Polar `ASCL128` | 0.86 dB | **3.9 µs** | 69 µs |
-| | Polar `SCL8` | 1.07 dB | 30 µs | 39 µs |
+| | Polar `SCL8` | 1.07 dB | 31 µs | 41 µs |
 | (1024, 513) | `HypercubeGldpc` | 1.12 dB | 15 µs | **46 µs** |
-| | Polar `ASCL128` | **1.00 dB** | **7.3 µs** | 62 µs |
-| | Polar `SCL8` | 1.10 dB | 57 µs | 68 µs |
+| | Polar `ASCL128` | **1.00 dB** | **7.3 µs** | 63 µs |
+| | Polar `SCL8` | 1.10 dB | 57 µs | 73 µs |
 | (2048, 1025) | `HypercubeGldpc` | 1.07 dB | 41 µs | **107 µs** |
-| | Polar `ASCL128` | **1.01 dB** | **14 µs** | 127 µs |
-| | Polar `SCL8` | 1.10 dB | 110 µs | 126 µs |
+| | Polar `ASCL128` | **1.01 dB** | **15 µs** | 137 µs |
+| | Polar `SCL8` | 1.10 dB | 125 µs | 143 µs |
 
 ## Worst case and error detection
 
@@ -46,16 +46,16 @@ One block at a time, on pure noise (the worst case: every iteration, copy or lis
 
 | Decoder | `n` | Worst case (pure noise, p99.9) | Wrong answers passed as valid | Pure noise accepted |
 | :--- | :--- | :--- | :--- | :--- |
-| RM ensemble `8×4` (`16×4` at 512) | 128 / 256 / 512 | 38 / 89 / 3,024 µs | all (no detection) | always |
-| `HypercubeGldpc` | 512 / 1024 / 2048 | 149 / 283 / 558 µs | **0** (0 in 600,000 failures / 5.9×10⁹ words; `< 1.5×10⁻⁵` per failure) | **0 of 10,000** |
-| Polar `SCL8` + CRC-11 | 128 – 2048 | **18 – 186 µs** | 1 of 55 | 0.3% |
-| Polar `ASCL128` + CRC-11 | 128 – 2048 | 0.52 – 6.8 ms | 17 of 47 (36%) | 6.5% |
+| RM ensemble `8×4` (`16×4` at 512) | 128 / 256 / 512 | 35 / 85 / 3,643 µs | all (no detection) | always |
+| `HypercubeGldpc` | 512 / 1024 / 2048 | 163 / 303 / 615 µs | **0** (0 in 600,000 failures / 5.9×10⁹ words; `< 1.5×10⁻⁵` per failure) | **0 of 10,000** |
+| Polar `SCL8` + CRC-11 | 128 – 2048 | **19 – 201 µs** | 1 of 55 | 0.3% |
+| Polar `ASCL128` + CRC-11 | 128 – 2048 | 0.54 – 7.5 ms | 17 of 47 (36%) | 6.5% |
 
 ## 1. `HypercubeGldpc` (n = 512, 1024, 2048)
 
 The strongest systems code here, against polar.
 
-- **Fastest at p99.9 from `n = 512` up:** 15 / 46 / 107 µs, against 39 / 68 / 126 µs for `SCL8` and 69 / 62 / 127 µs for `ASCL128`. On average it is 2.7–6.1× faster than `SCL8`. `ASCL128` is still faster on average (3.9–14 µs).
+- **Fastest at p99.9 from `n = 512` up:** 15 / 46 / 107 µs, against 41 / 73 / 143 µs for `SCL8` and 69 / 63 / 137 µs for `ASCL128`. On average it is 3.1–6.3× faster than `SCL8`. `ASCL128` is still faster on average (3.9–15 µs).
 - **Detection without a CRC** ([details](RESULTS.md#undetected-errors-gldpc)): 0 undetected errors in 600,000 failures (5.9×10⁹ words at WER `10⁻⁴`, `< 1.5×10⁻⁵` per failure at 95% confidence for each rate-1/2 code, matching CRC-16's `1.53×10⁻⁵`; importance sampling at `(256, 97)` estimates `~6×10⁻⁶` per failure from the 330 codewords up to weight 34), plus 0 in 1.17×10⁹ floor-run words down to WER `2.3×10⁻⁸` and 0 of 10,000 pure-noise blocks accepted.
 - **Minimum distance** ([`DISTANCE.md`](DISTANCE.md)): `d_min ≥ 24` (and even) proved for all seven codes in CI, with exact `d_min = 24` at `(256, 97)`, `44` at `(512, 193)` and `28` at `(512, 257)`; exhaustive search gives `≥ 34` at `(1024, 385)` and `(2048, 769)`, `≥ 32` at `(1024, 513)` and `≥ 30` at `(2048, 1025)`.
 - **Iteration budget** ([`gldpc_iters.csv`](wer/gldpc_iters.csv)): near WER `10⁻⁴`, decoding converges in `1.44–4.47` full iterations on average (`p99.9` = `5–11` full iterations across all seven codes).
@@ -87,7 +87,7 @@ The strongest systems code here, against polar.
 The best short-block coding gain measured. Which configuration you run decides whether you also get speed.
 
 - **`32×8`, closest to the limit:**
-  - At (128, 64), 98–100% of its errors are ones a maximum-likelihood decoder would also make, so the decoder is effectively ML and its 0.58 dB to the limit belongs to the code ([ML bound](RESULTS.md#code-loss-or-decoder-loss-an-ml-lower-bound-for-rm)). It is 0.60 dB ahead of `SCL8` and 0.13 dB ahead of `ASCL128`.
+  - At (128, 64), 98–100% of its errors are ones a maximum-likelihood decoder would also make, so the decoder is effectively ML and its 0.58 dB to the limit belongs to the code ([ML bound](RESULTS.md#code-loss-or-decoder-loss-an-ml-lower-bound-for-rm)). It is 0.60 dB ahead of `SCL8` and 0.14 dB ahead of `ASCL128`.
   - At (256, 163) it is 0.51 dB from the limit and within about 0.1 dB of ML (71–90% of its errors are ML errors), at 19 µs mean and 126 µs p99.9.
 - **`8×4`, fast:**
   - At (128, 64) it still beats both polar decoders on distance (0.60 dB) and is 4.3× faster than `SCL8` on average.
@@ -95,7 +95,7 @@ The best short-block coding gain measured. Which configuration you run decides w
 - **Robustness:**
   - Unaffected by a wrong noise estimate: its min-sum arithmetic ignores LLR scale (measured at (128, 64)).
   - ≤ 0.04 dB lost at 5–6-bit input.
-  - Pure-noise worst case 38 / 89 µs: 11–14× shorter than `ASCL128`'s, about 2–3× longer than `SCL8`'s.
+  - Pure-noise worst case 35 / 85 µs: 12–15× shorter than `ASCL128`'s, about 2× longer than `SCL8`'s.
   - No allocation once its scratch is warm (`decode_soft_ensemble_checked_into`), with 15 / 31 KB of scratch at `n` = 128 / 256 ([footprint](RESULTS.md#memory-footprint)).
 - **Limits:**
   - **No error detection.** An outer CRC-8 catches every error, but costs 0.58 dB at `n = 128` (more than its lead over `ASCL128`) and 0.23 dB at `n = 256` (about its lead).
@@ -120,7 +120,7 @@ An affine-line LDPC code on the `8 × 8 × 8` cube over `GF(8)`, removed before 
 - **Other LDPC codes and decoders.** Only 5G NR LDPC (base graph 2) was measured, with AFF3CT's single-frame layered decoders. WiFi and DVB codes, multi-frame SIMD decoders and hardware LDPC decoders were not.
 - **Hardware and RTL.** Every measured runtime here is software. For `HypercubeGldpc`, [`HARDWARE.md`](HARDWARE.md) gives a bit-true fixed-point SISO comparison and a first-order 28 nm area/throughput model grounded in measured iteration counts; no RTL synthesis has been run yet.
 - **RM fixed-point decoder.** Only the input was quantized for the RM ensemble; its internal SISO/list arithmetic remains `f64`.
-- **One machine, single runs.** Times move by about ±15%; error counts near `10⁻⁴` are small (1–20 per point in the real-time runs), so detection rates there are indicative.
+- **One machine, single runs.** Times move by about ±15%; error counts near `10⁻⁴` are small (3–20 per point in the real-time runs), so detection rates there are indicative.
 
 ## Next steps, in order
 
