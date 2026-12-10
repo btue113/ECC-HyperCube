@@ -49,11 +49,11 @@ For control messages, telecommands and short packets of up to a few hundred bits
 
 Two settings, two strengths:
 
-- **Lower error rate (`32×8`):** 0.50–0.60 dB better than 5G polar `SCL8` + CRC-11 and 0.13–0.27 dB better than adaptive `ASCL128` at `(128, 64)` and `(256, 163)`, 0.57–0.58 dB from the finite-length limit.
-- **Fast on average (`8×4`):** near WER `10⁻⁴`, 2.3 µs per word at `(128, 64)` and 6.8 µs at `(256, 163)`, 2.5–4.3× faster than `SCL8`. It still beats `SCL8` on error rate (by 0.58 and 0.18 dB), but beats `ASCL128` only at `(128, 64)` (by 0.11 dB); at `(256, 163)` it is 0.05 dB behind. Best error rate and speed together hold only at `n = 128`.
-- **Slower in the tail (`8×4`):** its p99.9 is 1.3–2.5× `SCL8`'s, which does the same work on every word.
+- **Lower error rate (`32×8`):** 0.56–0.60 dB better than 5G polar `SCL8` + CRC-11 and 0.14–0.33 dB better than adaptive `ASCL128` at `(128, 64)` and `(256, 163)`, 0.51–0.58 dB from the finite-length limit.
+- **Fast on average (`8×4`):** near WER `10⁻⁴`, 2.2 µs per word at `(128, 64)` and 9.3 µs at `(256, 163)`, 1.9–4.3× faster than `SCL8`. It still beats both polar decoders on error rate: `SCL8` by 0.58 and 0.41 dB, `ASCL128` by 0.12 and 0.18 dB.
+- **Slower in the tail (`8×4`):** its p99.9 is 1.6–3.3× `SCL8`'s, which does the same work on every word.
 - **Can prove its answer:** it certifies when no other codeword is closer to what was received.
-- **Trade-offs:** no built-in error detection; `ASCL128` is faster on average; at `n = 512` decoding takes about 0.1 ms on average and over 1 ms at p99.9.
+- **Trade-offs:** no built-in error detection; `ASCL128` is faster on average; at `n = 512` decoding takes 0.14–0.24 ms on average and 1.2–2.2 ms at p99.9.
 - **Tilts from feedback (0.8):** from `n = 256` up, each ensemble copy's tilt is picked from where earlier copies disagreed (`TiltSchedule::Adaptive`, the default). At WER `10⁻⁴` with `32×8` this gains 0.18 dB at `(512, 256)` and 0.32 dB at `(1024, 386)`, and ties 0.7's random tilts at `n = 256`; with small ensembles it makes several times fewer errors. `with_tilt_schedule(TiltSchedule::Random)` restores 0.7's tilts. [Details](docs/RESULTS.md#tilt-schedules-08).
 
 ```rust
@@ -95,10 +95,10 @@ Real-time receivers are sized for the slowest block, and a silent wrong answer c
 
 | Decoder | `n` | Mean | p99.9 | Worst case | Wrong answers passed as valid | Noise accepted |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| RM ensemble | 128 / 256 / 512 | 2.2 / 6.6 / 98 µs | 18 / 56 / 1,578 µs | 36 / 67 / 2,293 µs | 30 of 30 | 100% |
-| `HypercubeGldpc` | 512 / 1024 / 2048 | 4.6 / 14 / 39 µs | 15 / 42 / 101 µs | 139 / 280 / 560 µs | 0 of 40 | 0% |
-| Polar `SCL8` + CRC-11 | 128 / 256 / 512 / 1024 / 2048 | 9.5 / 18 / 31 / 54 / 104 µs | 13 / 27 / 40 / 69 / 128 µs | 17 / 32 / 52 / 93 / 166 µs | 1 of 55 | 0.3% |
-| Polar `ASCL128` + CRC-11 | 128 / 256 / 512 / 1024 / 2048 | 1.4 / 2.2 / 3.7 / 6.9 / 13 µs | 25 / 39 / 65 / 61 / 108 µs | 0.54 / 1.0 / 1.8 / 3.3 / 6.7 ms | 17 of 47 | 6.5% |
+| RM ensemble | 128 / 256 / 512 | 2.3 / 7.4 / 90 µs | 23 / 65 / 612 µs | 38 / 89 / 3,024 µs | 21 of 21 | 100% |
+| `HypercubeGldpc` | 512 / 1024 / 2048 | 4.9 / 15 / 40 µs | 17 / 45 / 107 µs | 149 / 283 / 558 µs | 0 of 40 | 0% |
+| Polar `SCL8` + CRC-11 | 128 / 256 / 512 / 1024 / 2048 | 9.7 / 18 / 31 / 58 / 112 µs | 16 / 24 / 41 / 73 / 133 µs | 18 / 31 / 76 / 94 / 186 µs | 1 of 55 | 0.3% |
+| Polar `ASCL128` + CRC-11 | 128 / 256 / 512 / 1024 / 2048 | 1.4 / 2.3 / 4.0 / 7.4 / 14 µs | 25 / 39 / 70 / 66 / 118 µs | 0.52 / 1.0 / 1.8 / 3.4 / 6.8 ms | 17 of 47 | 6.5% |
 
 `SCL8` has the shortest worst case, `ASCL128` the fastest average but the longest worst case and the weakest detection, and GLDPC is the only decoder here with no wrong answer accepted. The work each decoder does per block, and how the iteration cap, an outer CRC and the ML certificate change these numbers: [real-time results](docs/RESULTS.md#real-time-behaviour).
 

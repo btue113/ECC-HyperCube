@@ -20,16 +20,16 @@ Each decoder at its own WER `10⁻⁴` point: distance from the finite-length li
 
 | `(n, k)` | Decoder | From the limit | Mean | p99.9 |
 | :--- | :--- | ---: | ---: | ---: |
-| (128, 64) | RM ensemble `32×8` | **0.58 dB** | 2.8 µs | 29 µs |
-| | RM ensemble `8×4` | 0.60 dB | 2.3 µs | 19 µs |
+| (128, 64) | RM ensemble `32×8` | **0.58 dB** | 2.8 µs | 35 µs |
+| | RM ensemble `8×4` | 0.60 dB | 2.2 µs | 22 µs |
 | | Polar `ASCL128` | 0.72 dB | **1.3 µs** | 24 µs |
 | | Polar `SCL8` | 1.18 dB | 9.6 µs | **15 µs** |
-| (256, 163) | RM ensemble `32×8` | **0.57 dB** | 15 µs | 157 µs |
-| | RM ensemble `8×4` | 0.89 dB | 6.8 µs | 59 µs |
+| (256, 163) | RM ensemble `32×8` | **0.51 dB** | 19 µs | 126 µs |
+| | RM ensemble `8×4` | 0.66 dB | 9.3 µs | 75 µs |
 | | Polar `ASCL128` | 0.84 dB | **2.3 µs** | 40 µs |
 | | Polar `SCL8` | 1.07 dB | 17 µs | **24 µs** |
-| (512, 256) | RM ensemble `32×8` | **0.73 dB** | 240 µs | 4,694 µs |
-| | RM ensemble `16×4` | 0.97 dB | 101 µs | 1,631 µs |
+| (512, 256) | RM ensemble `32×8` | **0.55 dB** | 242 µs | 2,237 µs |
+| | RM ensemble `16×4` | 0.69 dB | 142 µs | 1,171 µs |
 | | `HypercubeGldpc` (512, 257) | 1.21 dB | 4.9 µs | **15 µs** |
 | | Polar `ASCL128` | 0.86 dB | **3.9 µs** | 69 µs |
 | | Polar `SCL8` | 1.07 dB | 30 µs | 39 µs |
@@ -46,10 +46,10 @@ One block at a time, on pure noise (the worst case: every iteration, copy or lis
 
 | Decoder | `n` | Worst case (pure noise, p99.9) | Wrong answers passed as valid | Pure noise accepted |
 | :--- | :--- | :--- | :--- | :--- |
-| RM ensemble `8×4` (`16×4` at 512) | 128 / 256 / 512 | 36 / 67 / 2,293 µs | all (no detection) | always |
-| `HypercubeGldpc` | 512 / 1024 / 2048 | 139 / 280 / 560 µs | **0** (0 in 600,000 failures / 5.9×10⁹ words; `< 1.5×10⁻⁵` per failure) | **0 of 10,000** |
-| Polar `SCL8` + CRC-11 | 128 – 2048 | **17 – 166 µs** | 1 of 55 | 0.3% |
-| Polar `ASCL128` + CRC-11 | 128 – 2048 | 0.54 – 6.7 ms | 17 of 47 (36%) | 6.5% |
+| RM ensemble `8×4` (`16×4` at 512) | 128 / 256 / 512 | 38 / 89 / 3,024 µs | all (no detection) | always |
+| `HypercubeGldpc` | 512 / 1024 / 2048 | 149 / 283 / 558 µs | **0** (0 in 600,000 failures / 5.9×10⁹ words; `< 1.5×10⁻⁵` per failure) | **0 of 10,000** |
+| Polar `SCL8` + CRC-11 | 128 – 2048 | **18 – 186 µs** | 1 of 55 | 0.3% |
+| Polar `ASCL128` + CRC-11 | 128 – 2048 | 0.52 – 6.8 ms | 17 of 47 (36%) | 6.5% |
 
 ## 1. `HypercubeGldpc` (n = 512, 1024, 2048)
 
@@ -87,20 +87,19 @@ The strongest systems code here, against polar.
 The best short-block coding gain measured. Which configuration you run decides whether you also get speed.
 
 - **`32×8`, closest to the limit:**
-  - At (128, 64), 95–100% of its errors are ones a maximum-likelihood decoder would also make, so the decoder is effectively ML and its 0.58 dB to the limit belongs to the code ([ML bound](RESULTS.md#code-loss-or-decoder-loss-an-ml-lower-bound-for-rm)). It is 0.60 dB ahead of `SCL8` and 0.13 dB ahead of `ASCL128`.
-  - At (256, 163) it is 0.57 dB from the limit and within about 0.1 dB of ML (59–74% of its errors are ML errors), at 15 µs mean and 157 µs p99.9.
+  - At (128, 64), 98–100% of its errors are ones a maximum-likelihood decoder would also make, so the decoder is effectively ML and its 0.58 dB to the limit belongs to the code ([ML bound](RESULTS.md#code-loss-or-decoder-loss-an-ml-lower-bound-for-rm)). It is 0.60 dB ahead of `SCL8` and 0.13 dB ahead of `ASCL128`.
+  - At (256, 163) it is 0.51 dB from the limit and within about 0.1 dB of ML (71–90% of its errors are ML errors), at 19 µs mean and 126 µs p99.9.
 - **`8×4`, fast:**
   - At (128, 64) it still beats both polar decoders on distance (0.60 dB) and is 4.3× faster than `SCL8` on average.
-  - At (256, 163) it is 2.5× faster than `SCL8`, but 0.89 dB from the limit, slightly behind `ASCL128` (0.84 dB).
-  - So "closest to the limit and fast" holds together only at `n = 128`. At 256 you choose.
+  - At (256, 163) it is 0.66 dB from the limit, ahead of `ASCL128` (0.84 dB), and 1.9× faster than `SCL8` on average; `ASCL128` is faster still (2.3 µs against 9.3).
 - **Robustness:**
   - Unaffected by a wrong noise estimate: its min-sum arithmetic ignores LLR scale (measured at (128, 64)).
   - ≤ 0.04 dB lost at 5–6-bit input.
-  - Pure-noise worst case 36 / 67 µs: about 15× shorter than `ASCL128`'s, about 2× longer than `SCL8`'s.
-  - No allocation once its scratch is warm (`decode_soft_ensemble_checked_into`), with 15 / 27 KB of scratch at `n` = 128 / 256 ([footprint](RESULTS.md#memory-footprint)).
+  - Pure-noise worst case 38 / 89 µs: 11–14× shorter than `ASCL128`'s, about 2–3× longer than `SCL8`'s.
+  - No allocation once its scratch is warm (`decode_soft_ensemble_checked_into`), with 15 / 31 KB of scratch at `n` = 128 / 256 ([footprint](RESULTS.md#memory-footprint)).
 - **Limits:**
   - **No error detection.** An outer CRC-8 catches every error, but costs 0.58 dB at `n = 128` (more than its lead over `ASCL128`) and 0.23 dB at `n = 256` (about its lead).
-  - **`n = 512`:** only 3 of 292 errors are ML errors, which strongly suggests most of the 0.73 dB gap is decoder loss rather than the code's. It also costs 0.10–0.24 ms on average and 1.6–4.7 ms at p99.9. `n = 256` is the practical ceiling today.
+  - **`n = 512`:** `32×8` is 0.55 dB from the limit, closer than anything else measured at that size (`ASCL128`: 0.86 dB), but it costs 0.14–0.24 ms on average and 1.2–2.2 ms at p99.9, and only 8 of 226 errors are ML errors, so most of the gap is still the decoder's. Use it at 512 only where that latency is acceptable; for fast decoding `n = 256` remains the ceiling.
 
 ## 3. `EgCyclic` (n = 255, 1023, 4095)
 
