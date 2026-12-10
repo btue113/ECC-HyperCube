@@ -71,6 +71,8 @@ Each entry gives the setting it was measured at. Dead at one setting is not dead
 | Spread tilts aimed per block from reliabilities and feedback | 38–86% fewer errors, but superseded by the feedback tilts now in `src/`; no gain at (128, 64) at equal time | one-off experiment, 2026-12-09, not committed |
 | Feedback tilts pinning two directions, stop after three agreements | correlated copies: (256, 163) `32×8` decoder errors 48 → 103; fixed by five agreements | commit `c26bbf8` |
 | Affine-line LDPC on the 8×8×8 cube (`Ag3LineCode`) | no clear win over `ASCL128` or GLDPC | `docs/ASSESSMENT.md`, tag `ag3-final` |
+| GLDPC + ordered-statistics decoding (Fossorier–Lin, order ≤ 2, up to 6 checkpoints) on BP failures | (512, 257) at 2.5 dB: WER 3.9e-3 → 6.2e-4, which ties `SCL8` but stays 3.7× behind `ASCL128`. Failures turn into silent wrong codewords: no score on the received word separates them (113 of 200 still undetected with a gate). Worst case 13–21 ms. The limit is the code (2 checks per bit, girth 6), not the decoder. Only variant worth revisiting: OSD behind a short CRC | branch `experiment/gldpc-osd`, 2026-12-03, not merged |
+| `Ag2HammingCode`: Euclidean-geometry LDPC on AG(2, 32), `n = 1024`, flooding min-sum | matched GLDPC (1024, 513) (2.46–2.49 against 2.46 dB at WER 1e-4) at 2.6–3.2× the time, `d_min ≤ 32` | branch `experiment/eg-lines`, 2026-11-28, dropped |
 
 When you try something new, add a row: the idea, the setting, the numbers, and where the
 data lives.
