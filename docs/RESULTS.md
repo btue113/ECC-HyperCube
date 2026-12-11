@@ -64,7 +64,7 @@ The visual walkthroughs live in the [blog series](https://tuebui.com/series/erro
 | `EG(2, 32)` (1023, 781) | **3.52 dB** | 0.82 dB | 3.65 / 3.47 dB | 0 of 615 | 0 of 3,000 | 76 / 251 µs | 1.5 ms |
 | `EG(2, 64)` (4095, 3367) | ≈3.92 dB (72 and 4 errors at 3.9 and 4.0 dB) | 1.16 dB | — (5G polar stops at 1024) | 0 of 180 | 0 of 1,000 | 705 / 3,216 µs | 11.5 ms |
 
-- **`(1023, 781)` is the one to use:** 0.13 dB ahead of `SCL8` at the same rate, within 0.05 dB of `ASCL128`, 0.15 dB ahead of 5G NR LDPC + CRC-16 ([below](#soft-decision-results-egcyclic)), and the only one of the three with clean detection: no wrong answer and no noise block passed as valid, with no CRC (at rate 1/2, `ASCL128` + CRC-11 passed 36% of its wrong answers and 6.5% of pure noise; [Real-time behaviour](#real-time-behaviour)). It is a high-rate code (76.3%); nothing else in this library covers that rate.
+- **`(1023, 781)` is the one to use:** 0.13 dB ahead of `SCL8` at the same rate, within 0.05 dB of `ASCL128`, 0.15 dB ahead of 5G NR LDPC + CRC-16 (below), and the only one of the three with clean detection: no wrong answer and no noise block passed as valid, with no CRC (at rate 1/2, `ASCL128` + CRC-11 passed 36% of its wrong answers and 6.5% of pure noise; [Real-time behaviour](#real-time-behaviour)). It is a high-rate code (76.3%); nothing else in this library covers that rate.
 - **`(255, 175)` beats both polar decoders by 0.25 dB or more but cannot detect its own errors** (`d_min = 17`): 43% of its errors converge to a wrong codeword, and it accepts 5% of pure-noise blocks. Use it only behind a CRC.
 - **Soft BCH is far behind:** Chase-II on the bracketing BCH codes, at 4.0 dB with `p = 6` (64 test patterns), still fails 1.9–2.4% of blocks at `n = 255` and 26–34% at `n = 1023` ([`eg_soft_bch_chase.csv`](wer/eg_soft_bch_chase.csv)).
 - **The iteration cap is a dial:** at `(1023, 781)`, 20 iterations instead of 50 reaches `10⁻⁴` about 0.08 dB later (`2.5×10⁻⁴` against `1.3×10⁻⁴` at 3.5 dB). Pure noise always runs the full cap, so its worst case scales with it: about 2.5× shorter at 20 (estimated from the 50-iteration time, not measured).
@@ -80,7 +80,7 @@ The visual walkthroughs live in the [blog series](https://tuebui.com/series/erro
 | LDPC sum-product, 50 it. + CRC-16 | 3.72 dB | 0.20 dB | 0 of 293 |
 | LDPC normalized min-sum 0.8125, 50 it. + CRC-16 | 3.72 dB | 0.20 dB | 0 of 285 |
 | LDPC normalized min-sum 0.75, 20 it. + CRC-16 | 3.79 dB | 0.27 dB | 0 of 300 |
-| LDPC sum-product, 50 it., no CRC | 3.49 dB | −0.04 dB | 22 of 300 |
+| LDPC sum-product, 50 it., no CRC | 3.49 dB | −0.03 dB | 22 of 300 |
 | LDPC offset min-sum 0.5, 50 it., no CRC | 3.48 dB | −0.04 dB | 22 of 257 |
 
 - **At equal detection `EgCyclic` is 0.15–0.27 dB ahead.** LDPC needs the CRC to match its detection, and the CRC's 16 bits come out of the same 1,023; that rate loss outweighs LDPC's slightly better decoding. This is the reverse of GLDPC at rate 1/2, where a tuned LDPC min-sum is 0.14 dB ahead at `n = 1024` ([below](#independent-check-at-equal-detection)).
