@@ -32,6 +32,8 @@ For receivers that only see bits: sensor and telemetry links, simple radios, sto
 - **Trade-offs:** three fixed rates; at `n = 255` lower-rate BCH wins below WER `10⁻⁶`; the kernel decoder is faster on error-free blocks.
 - **Soft input too:** `decode_soft` takes LLRs. At `(1023, 781)` it reaches WER `10⁻⁴` at 3.52 dB, 0.82 dB from the limit: 0.13 dB ahead of 5G polar `SCL8` + CRC-11 at the same rate, within 0.05 dB of `ASCL128`, and 0.15 dB ahead of 5G NR LDPC + CRC-16 at equal detection, with no undetected error and no pure-noise block accepted, no CRC and no noise estimate. 76 µs mean, 1.5 ms worst case on one core. At `n = 255` it cannot detect its own errors; use a CRC there ([soft-decision results](docs/RESULTS.md#soft-decision-results-egcyclic)).
 
+[![Word error rate vs. Eb/N0 for soft-decision EgCyclic against 5G polar codes, 5G NR LDPC, and Chase-II BCH at n = 255, 1023 and 4095](docs/wer/eg_soft.svg)](https://btue113.github.io/ECC-HyperCube/wer/eg_soft.html)
+
 ```rust
 use ecc_hypercube::EgCyclic;
 

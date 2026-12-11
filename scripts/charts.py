@@ -3,6 +3,7 @@
 
     pip install plotly kaleido      # kaleido renders the static SVGs (it uses a local Chrome)
     python3 scripts/charts.py       # writes docs/wer/<chart>.html and docs/wer/<chart>.svg
+    ONLY=eg_soft,nr_ldpc python3 scripts/charts.py   # only the named charts (names as in main())
 
 Each chart is written twice from the same figure: an interactive page (hover for exact values,
 click the legend to hide a curve) and a static SVG preview that the README embeds and links to
@@ -15,6 +16,8 @@ Data:
     realtime.csv                tail latency and worst case (cargo run --release --example realtime,
                                 then scripts/aff3ct_realtime appends the polar rows)
     eg_wer.csv, eg_latency.csv  hard decoding (scripts/eg_curves.py measure / measure-latency)
+    eg_soft_wer.csv, eg_soft_polar.csv, eg_soft_nr_ldpc.csv, eg_soft_bch_chase.csv
+                                soft EgCyclic vs. polar, 5G NR LDPC and Chase-II BCH
 """
 import csv
 import math
@@ -47,8 +50,12 @@ FAMILIES = {
     "5G NR LDPC sum-product + CRC-16": ("#1b7f7a", "dot", "triangle-up-open"),
     "5G NR LDPC min-sum + CRC-16": ("#c98a00", "dot", "triangle-down-open"),
     "EgCyclic": ("#2a78d6", "solid", "circle"),
+    "EgCyclic soft, 50 it. (no CRC)": ("#2a78d6", "solid", "circle"),
+    "5G NR LDPC OMS 0.5 + CRC-16": ("#1b7f7a", "dashdot", "diamond"),
+    "5G NR LDPC OMS 0.5 (no CRC)": ("#1b7f7a", "dot", "diamond-open"),
     "BCH, next rate below EgCyclic": ("#c98a00", "dash", "triangle-up"),
     "BCH, next rate above EgCyclic": ("#a61e69", "dot", "triangle-down"),
+    "BCH Chase-II p=6 (lower rate)": ("#787570", "longdash", "x"),
 }
 SOFT_FAMILY = {
     "RM ensemble 32×8": "RM ensemble 32×8",
@@ -111,11 +118,13 @@ def base_figure(panels, cols, height, title, subtitle):
 
 def add_series(fig, row, col, family, label, xs, ys, hover, seen, xunit):
     color, dash, symbol = FAMILIES[family]
+    is_open = symbol.endswith("-open")
     fig.add_trace(go.Scatter(
         x=xs, y=ys, mode="lines+markers", name=family, legendgroup=family, showlegend=family not in seen,
         line=dict(color=color, width=2.6, dash=dash),
-        marker=dict(color=color, size=9, symbol=symbol, line=dict(color="white" if symbol != "cross" else color,
-                                                                   width=1.2)),
+        marker=dict(color=color, size=9, symbol=symbol,
+                    line=dict(color=color if (symbol == "cross" or is_open) else "white",
+                              width=1.8 if is_open else 1.2)),
         customdata=hover, hovertemplate=f"<b>{label}</b><br>{xunit}<br>%{{customdata}}<extra></extra>",
     ), row=row, col=col)
     seen.add(family)
@@ -639,6 +648,85 @@ def nr_ldpc():
     return fig
 
 
+def eg_soft():
+    """Soft-decision EgCyclic vs. equal-rate 5G Polar, 5G NR LDPC (BG1) and Chase-II BCH."""
+    codes = [(255, 175), (1023, 781), (4095, 3367)]
+    panels = [f"({n}, {k})" for n, k in codes]
+    fig = base_figure(
+        panels, 3, 700,
+        "Soft decision: EgCyclic vs. 5G polar, 5G NR LDPC and Chase-II BCH, BPSK/AWGN",
+        "Word error rate vs. Eb/N0 on the payload rate k/n, ~100 word errors per point (400k-word cap at n = 4095). "
+        "Polar: AFF3CT + CRC-11 (n = 256, 1024).<br>5G NR LDPC: BG1 at (1023, 781), offset min-sum 0.5, 50 it. "
+        "Dashed grey: finite-length limit for each (n, k). Dotted: WER 10⁻⁴.",
+    )
+    eg_data = rows("eg_soft_wer.csv")
+    polar_data = rows("eg_soft_polar.csv")
+    ldpc_data = rows("eg_soft_nr_ldpc.csv")
+    bch_data = rows("eg_soft_bch_chase.csv")
+    x_ranges = {255: [2.65, 4.15], 1023: [2.45, 4.15], 4095: [2.55, 4.15]}
+    seen = set()
+    for i, (n, k) in enumerate(codes):
+        c = i + 1
+        pts = sorted(
+            (float(d["ebn0"]), int(d["errors"]), int(d["words"]), int(d["undetected"]))
+            for d in eg_data
+            if int(d["n"]) == n and int(d["max_iters"]) == 50 and int(d["errors"]) > 0
+        )
+        add_series(
+            fig, 1, c, "EgCyclic soft, 50 it. (no CRC)", f"EgCyclic ({n}, {k})",
+            [p[0] for p in pts], [p[1] / p[2] for p in pts],
+            [f"WER {e / w:.2e}  ({e:,} / {w:,} words, {u} undetected)" for _, e, w, u in pts],
+            seen, "Eb/N0 %{x:.2f} dB",
+        )
+        if n in (255, 1023):
+            for s in ("Polar SCL8 + CRC-11", "Polar ASCL128 + CRC-11"):
+                pts = sorted(
+                    (float(d["ebn0"]), int(d["errors"]), int(d["words"]))
+                    for d in polar_data
+                    if int(d["k"]) == k and d["series"] == s and int(d["errors"]) > 0
+                )
+                add_series(
+                    fig, 1, c, SOFT_FAMILY[s], f"{s} ({n + 1}, {k})",
+                    [p[0] for p in pts], [p[1] / p[2] for p in pts],
+                    [f"WER {e / w:.2e}  ({e:,} / {w:,} words)" for _, e, w in pts],
+                    seen, "Eb/N0 %{x:.2f} dB",
+                )
+        if n == 1023:
+            for crc, fam in ((16, "5G NR LDPC OMS 0.5 + CRC-16"), (0, "5G NR LDPC OMS 0.5 (no CRC)")):
+                pts = sorted(
+                    (float(d["ebn0"]), int(d["errors"]), int(d["words"]), int(d["undetected"]))
+                    for d in ldpc_data
+                    if d["decoder"] == "oms:0.5:50" and int(d["crc"]) == crc and int(d["errors"]) > 0
+                )
+                add_series(
+                    fig, 1, c, fam, fam,
+                    [p[0] for p in pts], [p[1] / p[2] for p in pts],
+                    [f"WER {e / w:.2e}  ({e:,} / {w:,} words, {u} undetected)" for _, e, w, u in pts],
+                    seen, "Eb/N0 %{x:.2f} dB",
+                )
+        if n in (255, 1023):
+            bch_code = "(255,171,t=11)" if n == 255 else "(1023,778,t=25)"
+            pts = sorted(
+                (float(d["ebn0"]), int(d["errors"]), int(d["blocks"]), int(d["undetected"]))
+                for d in bch_data
+                if d["code"] == bch_code and d["decoder"] == "BCH-Chase(p=6)"
+                and float(d["ebn0"]) >= 3.0 and int(d["errors"]) > 0
+            )
+            add_series(
+                fig, 1, c, "BCH Chase-II p=6 (lower rate)", f"BCH {bch_code} Chase-II p=6",
+                [p[0] for p in pts], [p[1] / p[2] for p in pts],
+                [f"WER {e / w:.2e}  ({e:,} / {w:,} blocks, {u} undetected)" for _, e, w, u in pts],
+                seen, "Eb/N0 %{x:.2f} dB",
+            )
+        xs = [2.2 + j * 0.025 for j in range(90)]
+        add_limit(fig, 1, c, f"({n}, {k})", xs, [awgn_limit(n, k, x) for x in xs], seen)
+        ref_line(fig, 1, c)
+        fig.update_xaxes(range=x_ranges[n], dtick=0.5, title_text="Eb/N0 (dB)", row=1, col=c)
+    fig.update_yaxes(range=[-5.5, 0], dtick=1)
+    fig.update_yaxes(title_text="Word error rate", col=1)
+    return fig
+
+
 def save(fig, name):
     html = os.path.join(OUT, f"{name}.html")
     fig.write_html(html, include_plotlyjs="cdn", full_html=True,
@@ -652,27 +740,36 @@ def save(fig, name):
 
 
 def main():
-    save(soft_wer(), "wer_curves")
-    save(rm_overview(), "rm_overview")
-    save(gldpc_overview(), "gldpc_overview")
-    save(eg_overview(), "eg_overview")
-    save(soft_latency(), "latency_curves")
-    save(soft_latency(stat="p999_us"), "latency_p999")
-    save(realtime(), "realtime")
-    save(pareto(), "pareto")
-    save(mismatch(), "mismatch")
-    save(ml_bound(), "ml_bound")
-    save(gldpc_floor(), "gldpc_floor")
-    save(nr_ldpc(), "nr_ldpc")
-    save(hard("wer", "Hard decision: EgCyclic vs. equal-rate BCH, binary symmetric channel",
-              "Word error rate vs. bit flip rate, single-block decoding. BCH: exact tail P(errors > t) of the "
-              "two equal-rate BCH codes just below and above EgCyclic's rate.<br>Dashed grey: finite-length "
-              "limit on the BSC for EgCyclic's (n, k). Dotted: WER 10⁻⁴.",
-              "Word error rate", True), "eg_wer_curves")
-    save(hard("us", "Decode time: EgCyclic vs. equal-rate BCH, one thread",
-              "Mean µs per block on one Apple M3 Pro core, same flip rates as the WER chart. "
-              "BCH: the Linux kernel's lib/bch.c (v6.12), shortened to whole data bytes.",
-              "Decode time per block (µs)", False), "eg_latency")
+    only = {s.strip() for s in os.environ.get("ONLY", "").split(",") if s.strip()}
+    charts = [
+        ("wer_curves", soft_wer),
+        ("rm_overview", rm_overview),
+        ("gldpc_overview", gldpc_overview),
+        ("eg_overview", eg_overview),
+        ("latency_curves", soft_latency),
+        ("latency_p999", lambda: soft_latency(stat="p999_us")),
+        ("realtime", realtime),
+        ("pareto", pareto),
+        ("mismatch", mismatch),
+        ("ml_bound", ml_bound),
+        ("gldpc_floor", gldpc_floor),
+        ("nr_ldpc", nr_ldpc),
+        ("eg_soft", eg_soft),
+        ("eg_wer_curves", lambda: hard(
+            "wer", "Hard decision: EgCyclic vs. equal-rate BCH, binary symmetric channel",
+            "Word error rate vs. bit flip rate, single-block decoding. BCH: exact tail P(errors > t) of the "
+            "two equal-rate BCH codes just below and above EgCyclic's rate.<br>Dashed grey: finite-length "
+            "limit on the BSC for EgCyclic's (n, k). Dotted: WER 10⁻⁴.",
+            "Word error rate", True)),
+        ("eg_latency", lambda: hard(
+            "us", "Decode time: EgCyclic vs. equal-rate BCH, one thread",
+            "Mean µs per block on one Apple M3 Pro core, same flip rates as the WER chart. "
+            "BCH: the Linux kernel's lib/bch.c (v6.12), shortened to whole data bytes.",
+            "Decode time per block (µs)", False)),
+    ]
+    for name, build in charts:
+        if not only or name in only:
+            save(build(), name)
 
 
 if __name__ == "__main__":

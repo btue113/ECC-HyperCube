@@ -56,6 +56,10 @@ The visual walkthroughs live in the [blog series](https://tuebui.com/series/erro
 
 ## Soft-decision results: `EgCyclic`
 
+[![Word error rate vs. Eb/N0 for soft-decision EgCyclic against 5G polar codes, 5G NR LDPC, and Chase-II BCH at n = 255, 1023 and 4095](wer/eg_soft.svg)](https://btue113.github.io/ECC-HyperCube/wer/eg_soft.html)
+
+*[Interactive version](https://btue113.github.io/ECC-HyperCube/wer/eg_soft.html) (hover for exact values and undetected-error counts, click the legend to hide a curve). BPSK/AWGN on the payload rate `k/n`, about 100 word errors per point, fewer where a word cap stopped the run: the highest Eb/N0 of polar `ASCL128` at `n = 1024` (66), of 5G NR LDPC (75 with CRC-16, 57 without) and `n = 4095` (72 and 4, capped at 400,000 words). Dashed grey: the finite-length limit for each `(n, k)` (normal approximation, Polyanskiy, Poor & Verdú 2010). Dotted: WER `10⁻⁴`. Data: [`eg_soft_wer.csv`](wer/eg_soft_wer.csv), [`eg_soft_polar.csv`](wer/eg_soft_polar.csv), [`eg_soft_nr_ldpc.csv`](wer/eg_soft_nr_ldpc.csv), [`eg_soft_bch_chase.csv`](wer/eg_soft_bch_chase.csv); chart with `scripts/charts.py`.*
+
 `EgCyclic::decode_soft` (and the zero-allocation `decode_soft_into`) decodes the same three codes from LLRs. Every affine line is a single parity check, so this is classical flooding normalized min-sum on the EG-LDPC graph (Kou, Lin & Fossorier 2001; Chen & Fossorier 2002): scale 3/8, posteriors damped by 0.75, integer `i16`/`i32` arithmetic after scaling each block by its median |LLR|, at most 50 iterations.
 
 | Code | Eb/N0 at WER `10⁻⁴` | Gap to the limit | Polar `SCL8` / `ASCL128` + CRC-11 (AFF3CT, `n` = 256 / 1024) | Undetected errors | Pure noise accepted | Mean / p99.9 near `10⁻⁴` | Worst case (pure noise, p99.9) |
@@ -582,7 +586,7 @@ cargo run --release --example eg_cyclic_bench    # table: WER and 1-block throug
 python3 scripts/eg_curves.py measure             # docs/wer/eg_wer.csv
 python3 scripts/eg_curves.py measure-latency     # docs/wer/eg_latency.csv, single-thread µs per block
 python3 scripts/eg_curves.py linux-bch-latency   # BCH rows from the Linux kernel's lib/bch.c (downloaded, built, deleted)
-python3 scripts/charts.py                         # all four charts: docs/wer/*.html + *.svg
+python3 scripts/charts.py                         # every chart: docs/wer/*.html + *.svg (ONLY=eg_wer_curves,eg_latency for some)
 
 # Standard-tool reference: AFF3CT's LDPC decoders on the same EG codes, and AFF3CT's algebraic BCH (~30 min)
 scripts/aff3ct_eg.sh /path/to/aff3ct > docs/wer/aff3ct_eg.csv
@@ -632,7 +636,7 @@ $W gldpc 2048 1/2 2.0,2.125         # (2048,1025)
 # WER and latency data (docs/wer/), then charts (needs plotly + kaleido)
 python3 scripts/wer_curves.py measure --aff3ct /path/to/aff3ct
 python3 scripts/wer_curves.py measure-latency --aff3ct /path/to/aff3ct   # single-thread µs per word
-python3 scripts/charts.py                                                 # all four charts: docs/wer/*.html + *.svg
+python3 scripts/charts.py                                                 # every chart: docs/wer/*.html + *.svg (ONLY=eg_soft,nr_ldpc for some)
 
 # GLDPC false alarms: decode pure noise and count claimed codewords
 $W gldpc-noise 512 3/8 1000000
