@@ -9,7 +9,7 @@ Error-correcting codes built on the Boolean hypercube, in dependency-free, `#![f
 
 | Code | Use it for | Sizes | Strength |
 | :--- | :--- | :--- | :--- |
-| [`EgCyclic`](#egcyclic-where-bch-is-used-today) | Hard bits, no soft information | `n = 255, 1023, 4095`, rate 0.69–0.82 | Lower error rate than equal-rate BCH, faster than the Linux kernel's BCH decoder |
+| [`EgCyclic`](#egcyclic-where-bch-is-used-today) | Hard bits, or soft information at high rate | `n = 255, 1023, 4095`, rate 0.69–0.82 | Hard: lower error rate than equal-rate BCH, faster than the Linux kernel's BCH decoder. Soft: (1023, 781) 0.8 dB from the limit, detects its own failures |
 | [`ReedMuller` ensemble](#rm-ensemble-short-messages) | Short messages, soft information | `n = 128–512` | Lower error rate than 5G polar codes of the same size |
 | [`HypercubeGldpc`](#hypercubegldpc-medium-blocks-that-know-when-they-failed) | Medium blocks, soft information | `n = 256–2048`, rate 3/8–1/2 | Fast, and detects its own failures without a CRC |
 
@@ -30,6 +30,7 @@ For receivers that only see bits: sensor and telemetry links, simple radios, sto
 - **Faster:** 1.2–2.6× faster than `lib/bch.c` on noisy blocks, with 64–256 bytes of tables and no heap allocation.
 - **Knows when it failed** at `n ≥ 1023`: 1 undetected wrong word in 7,715 failures.
 - **Trade-offs:** three fixed rates; at `n = 255` lower-rate BCH wins below WER `10⁻⁶`; the kernel decoder is faster on error-free blocks.
+- **Soft input too:** `decode_soft` takes LLRs. At `(1023, 781)` it reaches WER `10⁻⁴` at 3.52 dB, 0.82 dB from the limit: 0.13 dB ahead of 5G polar `SCL8` + CRC-11 at the same rate and within 0.05 dB of `ASCL128`, with no undetected error and no pure-noise block accepted, no CRC and no noise estimate. 76 µs mean, 1.5 ms worst case on one core. At `n = 255` it cannot detect its own errors; use a CRC there ([soft-decision results](docs/RESULTS.md#soft-decision-results-egcyclic)).
 
 ```rust
 use ecc_hypercube::EgCyclic;
@@ -39,6 +40,11 @@ let mut rx = eg.encode(&vec![true; eg.message_len()])?;
 rx[41] ^= true;                             // a bit flip
 let decision = eg.decode(&rx)?;             // or the zero-allocation decode_packed
 assert!(decision.converged);
+
+// From a soft demodulator: LLRs, positive favors bit 1; 50 iterations at most
+let llrs: Vec<f32> = rx.iter().map(|&b| if b { 2.0 } else { -2.0 }).collect();
+let soft = eg.decode_soft(&llrs, 50)?;      // or the zero-allocation decode_soft_into
+assert!(soft.converged);
 ```
 
 ## RM ensemble: short messages

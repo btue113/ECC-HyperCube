@@ -4,6 +4,7 @@
 //! cargo run --release --example wer -- rm <r> <m> <copies> <list> <dbs> [max_words] [max_errs]
 //! cargo run --release --example wer -- gldpc <n> <3/8|1/2> <dbs> [max_words] [max_errs]
 //! cargo run --release --example wer -- gldpc-noise <n> <3/8|1/2> <trials> [db]
+//! cargo run --release --example wer -- eg <s> <max_iters> <dbs> [max_words] [max_errs]
 //! ```
 //!
 //! `dbs` is a comma-separated list of Eb/N0 values in dB, with the rate taken as k/n. Each point
@@ -13,7 +14,9 @@
 //! `RM_TILTS=random` to decode the RM ensemble with `TiltSchedule::Random` (0.7's tilts)
 //! instead of the default `TiltSchedule::Adaptive`.
 //! `gldpc-noise` decodes pure noise and counts how often the decoder claims a valid codeword.
-use ecc_hypercube::{GldpcRate, HypercubeGldpc, ReedMuller, TiltSchedule};
+//! `eg` decodes `EgCyclic::new(s)` with its soft decoder (`decode_soft_into`), counting
+//! undetected errors like `gldpc`.
+use ecc_hypercube::{EgCyclic, GldpcRate, HypercubeGldpc, ReedMuller, TiltSchedule};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
@@ -229,6 +232,30 @@ fn main() {
                 },
             );
         }
-        other => panic!("unknown mode {other}; use rm, gldpc or gldpc-noise"),
+        "eg" => {
+            let code = EgCyclic::new(num(1, 5) as u32).unwrap();
+            let max_iters = num(2, 50) as usize;
+            let (n, k) = (code.codeword_len(), code.message_len());
+            for db in dbs(3) {
+                let sigma = sigma(db, n, k);
+                simulate_checked(
+                    &format!("EgCyclic soft ({n},{k}) {max_iters} it. {db:.2} dB"),
+                    num(4, 1_000_000),
+                    num(5, 100),
+                    || (code.soft_scratch(), vec![0u64; code.words_len()]),
+                    |(scratch, out), rng| {
+                        let msg: Vec<bool> = (0..k).map(|_| rng.next() & 1 == 1).collect();
+                        let cw = code.encode(&msg).unwrap();
+                        let y: Vec<f32> = channel(&cw, sigma, rng).iter().map(|&v| v as f32).collect();
+                        let t0 = Instant::now();
+                        let d = code.decode_soft_into(&y, max_iters, scratch, out).unwrap();
+                        let ns = t0.elapsed().as_nanos();
+                        let wrong = (0..n).any(|i| ((out[i >> 6] >> (i & 63)) & 1 == 1) != cw[i]);
+                        (wrong, d.converged, ns)
+                    },
+                );
+            }
+        }
+        other => panic!("unknown mode {other}; use rm, gldpc, gldpc-noise or eg"),
     }
 }

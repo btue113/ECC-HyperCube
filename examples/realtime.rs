@@ -3,7 +3,11 @@
 //!
 //! ```sh
 //! cargo run --release --example realtime > docs/wer/realtime.csv
+//! cargo run --release --example realtime eg > docs/wer/eg_soft_realtime.csv
 //! ```
+//!
+//! The `eg` mode measures `EgCyclic`'s soft decoder (50 iterations) the same way, in its own
+//! CSV so the polar comparison chart built from `realtime.csv` stays as it is.
 //!
 //! For each decoder at an operating point near WER `10⁻⁴` it decodes noisy codewords and records
 //! every decode time (mean, p99, p99.9, max), the word errors, and how many of those passed as
@@ -14,7 +18,7 @@
 //! (default 1.0). Each configuration runs `REALTIME_REPEATS` times (default 3) over the same
 //! blocks, keeping the smallest value of each timing statistic. The operating points sit near WER `10⁻⁴` for each code. Maximum times include
 //! operating-system preemption, so they grow with the number of samples; p99.9 is the stable tail.
-use ecc_hypercube::{GldpcRate, HypercubeGldpc, ReedMuller, RmScratch};
+use ecc_hypercube::{EgCyclic, GldpcRate, HypercubeGldpc, ReedMuller, RmScratch};
 use std::time::Instant;
 
 struct Rng(u64);
@@ -154,6 +158,7 @@ fn seed(kind: &str, x: u64) -> u64 {
     match kind {
         "rm" => 0x52_4d00 + x,
         "gldpc" => 0x474c_0000 + x,
+        "eg" => 0x4547_0000 + x,
         _ => 0x4167_3300 + x,
     }
 }
@@ -179,6 +184,33 @@ fn rm_trial(r: u32, m: u32, copies: usize, list: usize, db: f64) -> (usize, usiz
             .unwrap();
         let us = t.elapsed().as_secs_f64() * 1e6;
         (d.message != msg, true, us)
+    });
+    (n, k, trial)
+}
+
+/// `EgCyclic::new(s)` soft decoder, 50 iterations; `converged` is its validity flag.
+fn eg_trial(s: u32, db: f64) -> (usize, usize, Trial<'static>) {
+    let code = EgCyclic::new(s).unwrap();
+    let (n, k) = (code.codeword_len(), code.message_len());
+    let sd = sigma(db, n, k);
+    let mut scratch = code.soft_scratch();
+    let mut out = vec![0u64; code.words_len()];
+    let trial: Trial = Box::new(move |rng, noise_only| {
+        let msg: Vec<bool> = (0..k).map(|_| rng.next() & 1 == 1).collect();
+        let cw = if noise_only {
+            vec![false; n]
+        } else {
+            code.encode(&msg).unwrap()
+        };
+        let y: Vec<f32> = channel(&cw, sd, noise_only, rng)
+            .iter()
+            .map(|&v| v as f32)
+            .collect();
+        let t = Instant::now();
+        let d = code.decode_soft_into(&y, 50, &mut scratch, &mut out).unwrap();
+        let us = t.elapsed().as_secs_f64() * 1e6;
+        let wrong = (0..n).any(|i| ((out[i >> 6] >> (i & 63)) & 1 == 1) != cw[i]);
+        (wrong, d.converged, us)
     });
     (n, k, trial)
 }
@@ -222,6 +254,7 @@ fn main() {
     // One point, no header and no pure-noise blocks, for scripts/latency_tails.py:
     //     realtime point rm <r> <m> <copies> <list> <ebn0> <words>
     //     realtime point gldpc <n> <ebn0> <words>        (rate 1/2; gldpc38 for rate 3/8)
+    //     realtime point eg <s> <ebn0> <words>
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("point") {
         let num =
@@ -246,6 +279,10 @@ fn main() {
                 let (n, k, t) = gldpc_trial(num(2) as usize, rate, num(3));
                 (n, k, num(3), num(4), t, seed("gldpc", n as u64))
             }
+            "eg" => {
+                let (n, k, t) = eg_trial(num(2) as u32, num(3));
+                (n, k, num(3), num(4), t, seed("eg", n as u64))
+            }
             other => panic!("unknown decoder {other}; see examples/realtime.rs"),
         };
         run(&args[1], n, k, db, words as usize, 0, repeats, trial, sd);
@@ -255,6 +292,20 @@ fn main() {
         "decoder,n,k,ebn0,words,mean_us,p99_us,p999_us,max_us,errors,undetected,\
          noise_words,noise_mean_us,noise_p99_us,noise_p999_us,noise_max_us,noise_accepted"
     );
+
+    // EgCyclic soft decoder, 50 iterations, each code near its own WER 10⁻⁴.
+    if args.first().map(String::as_str) == Some("eg") {
+        for &(s, db, words, noise) in &[
+            (4u32, 3.6, 200_000.0, 5_000.0),
+            (5, 3.5, 100_000.0, 3_000.0),
+            (6, 3.9, 20_000.0, 1_000.0),
+        ] {
+            let (n, k, trial) = eg_trial(s, db);
+            let label = format!("EgCyclic soft ({n}, {k})");
+            run(&label, n, k, db, w(words), w(noise), repeats, trial, seed("eg", n as u64));
+        }
+        return;
+    }
 
     // RM ensemble, the README's fast settings: 8 copies × list 4 (16 copies at n = 512). It always
     // returns a codeword, so every error is undetected and every noise block is "valid".

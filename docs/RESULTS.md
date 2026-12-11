@@ -2,7 +2,7 @@
 
 The [README](../README.md) gives a short tour of each code. This page has the complete measurements, how they were taken, and how to reproduce them. All data is in [`docs/wer/`](wer/); every chart links to an interactive version (hover for exact values, click the legend to hide a curve).
 
-**Contents:** [Learn coding theory on one shape](#learn-coding-theory-on-one-shape) · [Hard-decision results](#hard-decision-results-egcyclic-vs-equal-rate-bch) · [Soft-decision results](#soft-decision-results-vs-5g-construction-polar-codes-in-aff3ct) · [Library tour](#library-tour) · [Tests & benchmarks](#tests--benchmarks) · [Reproduce](#reproduce) · [Prior art](#prior-art) · [How it works](#how-it-works) · [Command-line tool](#build--run)
+**Contents:** [Learn coding theory on one shape](#learn-coding-theory-on-one-shape) · [Hard-decision results](#hard-decision-results-egcyclic-vs-equal-rate-bch) · [`EgCyclic` with soft input](#soft-decision-results-egcyclic) · [Soft-decision results](#soft-decision-results-vs-5g-construction-polar-codes-in-aff3ct) · [Library tour](#library-tour) · [Tests & benchmarks](#tests--benchmarks) · [Reproduce](#reproduce) · [Prior art](#prior-art) · [How it works](#how-it-works) · [Command-line tool](#build--run)
 
 ## Learn coding theory on one shape
 
@@ -53,6 +53,25 @@ The visual walkthroughs live in the [blog series](https://tuebui.com/series/erro
   - `n = 255`: the first failures appear at 9 errors (`f = 5.5×10⁻⁴`, a fifth of them undetected). The lower-rate BCH `(255, 171, t = 11)` overtakes `EgCyclic` below WER `≈ 7×10⁻⁷` (`p ≈ 0.72%`); the higher-rate `(255, 179, t = 10)` only below `≈ 4×10⁻¹⁴`.
   - `n = 1023`: no pattern of 17–21 errors failed in 20M each; the first failures appear at 22 errors (`f = 9.5×10⁻⁷`, none undetected). Even with the 95% bounds, `EgCyclic` stays ahead of the lower-rate BCH `(1023, 778, t = 25)` down to WER `≈ 1×10⁻¹³` and of the higher-rate `(1023, 788, t = 24)` down to `≈ 3×10⁻¹⁵`.
   - `n = 4095`: no pattern of 33–57 errors failed in 4M each; the first failure appeared at 58 errors. The measured rates put `EgCyclic` far ahead at any practical WER, but with only 4M samples per weight the 95% bound supports that claim only down to about `10⁻⁷`.
+
+## Soft-decision results: `EgCyclic`
+
+`EgCyclic::decode_soft` (and the zero-allocation `decode_soft_into`) decodes the same three codes from LLRs. Every affine line is a single parity check, so this is classical flooding normalized min-sum on the EG-LDPC graph (Kou, Lin & Fossorier 2001; Chen & Fossorier 2002): scale 3/8, posteriors damped by 0.75, integer `i16`/`i32` arithmetic after scaling each block by its median |LLR|, at most 50 iterations.
+
+| Code | Eb/N0 at WER `10⁻⁴` | Gap to the limit | Polar `SCL8` / `ASCL128` + CRC-11 (AFF3CT, `n` = 256 / 1024) | Undetected errors | Pure noise accepted | Mean / p99.9 near `10⁻⁴` | Worst case (pure noise, p99.9) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `EG(2, 16)` (255, 175) | **3.63 dB** | 0.66 dB | ≈4.0 / ≈3.9 dB (beyond the measured points) | 140 of 326 | 254 of 5,000 (5.1%) | 9.2 / 23 µs | 217 µs |
+| `EG(2, 32)` (1023, 781) | **3.52 dB** | 0.82 dB | 3.65 / 3.47 dB | 0 of 615 | 0 of 3,000 | 76 / 251 µs | 1.5 ms |
+| `EG(2, 64)` (4095, 3367) | ≈3.92 dB (72 and 4 errors at 3.9 and 4.0 dB) | 1.16 dB | — (5G polar stops at 1024) | 0 of 180 | 0 of 1,000 | 705 / 3,216 µs | 11.5 ms |
+
+- **`(1023, 781)` is the one to use:** 0.13 dB ahead of `SCL8` at the same rate, within 0.05 dB of `ASCL128`, and the only one of the three with clean detection: no wrong answer and no noise block passed as valid, with no CRC (at rate 1/2, `ASCL128` + CRC-11 passed 36% of its wrong answers and 6.5% of pure noise; [Real-time behaviour](#real-time-behaviour)). It is a high-rate code (76.3%); nothing else in this library covers that rate.
+- **`(255, 175)` beats both polar decoders by 0.25 dB or more but cannot detect its own errors** (`d_min = 17`): 43% of its errors converge to a wrong codeword, and it accepts 5% of pure-noise blocks. Use it only behind a CRC.
+- **Soft BCH is far behind:** Chase-II on the bracketing BCH codes, at 4.0 dB with `p = 6` (64 test patterns), still fails 1.9–2.4% of blocks at `n = 255` and 26–34% at `n = 1023` ([`eg_soft_bch_chase.csv`](wer/eg_soft_bch_chase.csv)).
+- **The iteration cap is a dial:** at `(1023, 781)`, 20 iterations instead of 50 reaches `10⁻⁴` about 0.08 dB later (`2.5×10⁻⁴` against `1.3×10⁻⁴` at 3.5 dB). Pure noise always runs the full cap, so its worst case scales with it: about 2.5× shorter at 20 (estimated from the 50-iteration time, not measured).
+- **No noise estimate needed:** scaling every LLR by the same factor makes no measurable difference (±6 dB tested; powers of two give bit-identical output), and one huge or infinite LLR, such as a known or shortened bit, is clamped instead of drowning out the others.
+- **Footprint:** the same 104 / 264 / 776 B of tables, plus a caller-owned `EgSoftScratch` of 11 / 60 / 368 KB (computed from its buffers: `28n + n·q` bytes, mostly one sign per line–point edge), and no allocation when warm (`tests/zero_alloc.rs`).
+
+WER: [`eg_soft_wer.csv`](wer/eg_soft_wer.csv) (`cargo run --release --example wer -- eg <s> <max_iters> <Eb/N0 list> [max_words] [max_errs]`, 8 threads, 100 errors per point except at `n = 4095`, capped at 400,000 words). Polar: [`eg_soft_polar.csv`](wer/eg_soft_polar.csv), AFF3CT v3.0.2 with the same command line as the rate-1/2 comparison below (`-K` = payload + 11, 5G construction); polar `n` is 256 / 1024 against `EgCyclic`'s 255 / 1023. Timing: [`eg_soft_realtime.csv`](wer/eg_soft_realtime.csv) (`REALTIME_REPEATS=6 cargo run --release --example realtime eg`), one thread, smallest of 6 repeats. The detection counts combine the WER runs and the realtime run. Limits: normal approximation for each `(n, k)` (`scripts/normal_approx.py`).
 
 ## Soft-decision results: vs. 5G-construction polar codes in AFF3CT
 
@@ -404,6 +423,7 @@ Heap bytes, measured with a counting allocator (`examples/footprint.rs`, [`footp
 | Code | Tables (held by the code) | Scratch (caller-owned) | Heap during one decode | Allocations per decode |
 | :--- | ---: | ---: | ---: | ---: |
 | `EgCyclic` (255 / 1023 / 4095) `decode_packed` | 104 / 264 / 776 B | none | 0 | 0 |
+| `EgCyclic` (255 / 1023 / 4095) `decode_soft_into` | 104 / 264 / 776 B | 11 / 60 / 368 KB (computed, not measured) | 0 | 0 |
 | `HypercubeGldpc` (512 / 1024 / 2048, rate 1/2) | 26.6 / 69.5 / 205 KB | 8 / 16 / 32 KB | 0 | 0 |
 | RM ensemble `8×4` (128, 64) `decode_soft_ensemble_checked_into` | 4.5 KB | 15.2 KB | 0 | 0 |
 | RM ensemble `8×4` (256, 163) `decode_soft_ensemble_checked_into` | 9.6 KB | 30.6 KB | 0 | 0 |
@@ -552,6 +572,16 @@ scripts/aff3ct_eg.sh /path/to/aff3ct > docs/wer/aff3ct_eg.csv
 # Very low WER: failure rate by error weight (one line per weight), then WER(p) against BCH's exact tail
 cargo run --release --example eg_weight -- 5 17 60 20000000 300    # s = 5 (n = 1023); see docs/wer/eg_weight.csv
 python3 scripts/eg_lowwer.py
+```
+
+### Soft decision: `EgCyclic`
+
+```sh
+cargo run --release --example wer -- eg 5 50 3.25,3.4,3.5,3.6 4000000 100   # s = 4, 5, 6 likewise
+REALTIME_REPEATS=6 cargo run --release --example realtime eg > docs/wer/eg_soft_realtime.csv
+cargo run --release --example eg_soft_baselines   # Chase-II soft BCH rows (and an in-file polar port, not used here)
+# Polar rows: AFF3CT as in scripts/wer_curves.py, e.g.
+aff3ct -C POLAR -N 1024 -K 792 --enc-fb-gen-method 5G --crc-type 11-5G -D ASCL -L 128 -m 3.5 -M 3.5 -e 100 -n 4000000 -t 8
 ```
 
 ### Soft decision: RM ensemble and GLDPC vs. AFF3CT polar

@@ -11,6 +11,7 @@ A summary of every measurement in [RESULTS.md](RESULTS.md), and what it adds up 
 | Hard decisions, `n` = 255–4095 | `EgCyclic` | Lower WER than equal-rate BCH, faster than `lib/bch.c` on noisy blocks, under 1 KB of tables, no allocation |
 | Short soft blocks, `n ≤ 256` | RM ensemble | Closest to the limit of anything measured; needs no noise estimate; no allocation once warm |
 | Medium soft blocks, `n` = 512–2048 | `HypercubeGldpc` | Lowest p99.9 decode time, no wrong answer ever passed as valid, no allocation, no noise estimate needed with `LlrScaleEstimator` |
+| High-rate soft blocks, `(1023, 781)` | `EgCyclic::decode_soft` | 0.82 dB from the limit at rate 0.76, between 5G polar `SCL8` and `ASCL128`; no wrong answer passed as valid and no pure noise accepted, no CRC, no noise estimate, no allocation |
 
 The last row also holds against the 5G NR LDPC codes at the same `(n, k)` ([details](RESULTS.md#soft-decision-results-vs-5g-nr-ldpc)), with a qualification: at `n ≥ 1024` it holds only against an untuned min-sum (factor 0.75, 20 iterations). An independent check with a real CRC-16 found that offset min-sum (offset 0.5, 50 iterations) is 0.14–0.26 dB better than GLDPC at `n ≥ 1024`, close to sum-product's 0.16–0.37 dB. GLDPC stays ahead at `n ≤ 512` (0.40 dB at `(256, 97)`, 0.05–0.09 dB at 512).
 
@@ -110,6 +111,7 @@ A clear win over hard-decision BCH where its rates fit ([hard-decision results](
 - **Footprint:** 104–776 B of tables, no scratch, 0 allocations, integer bit operations only, works without `std`.
 - **Detection:** at `n ≥ 1023`, 1 undetected error in 7,715 failures. At `n = 255`, about 25% of failures land on a wrong codeword.
 - **Constraint:** three fixed sizes and rates (68.6%, 76.3%, 82.2%).
+- **Soft input** ([results](RESULTS.md#soft-decision-results-egcyclic)): `(1023, 781)` reaches WER `10⁻⁴` 0.82 dB from the limit, between 5G polar `SCL8` and `ASCL128` (0.13 dB ahead of the first, 0.05 dB behind the second), with clean detection and no noise estimate; 76 µs mean, 1.5 ms worst case. `(255, 175)` is closer to its limit (0.66 dB) but leaves 43% of its errors undetected and accepts 5% of pure noise. `(4095, 3367)` is 1.16 dB away and slow (0.7 ms mean, 11.5 ms worst case).
 
 ## Set aside: `Ag3LineCode` (512, 223)
 
