@@ -382,12 +382,6 @@ impl EgCyclic {
         self.q
     }
 
-    /// Sorted offsets `d[0..q]` of the base affine line: line `l` contains `(l + d[j]) % n`.
-    #[inline]
-    pub fn base_line_offsets(&self) -> &[u16] {
-        &self.d
-    }
-
     /// Worst-case guaranteed correctable bit flips (`q / 2`, minimum distance `>= q + 1`).
     #[inline]
     pub fn guaranteed_flips(&self) -> usize {
@@ -760,7 +754,7 @@ impl EgCyclic {
     ///   word errors converge to a wrong codeword, and it accepts 5–8% of pure-noise blocks.
     ///   Use it only behind a CRC.
     /// - `s = 6` (`(4095, 3367)`) has `262,080` parity-check edges, about 1.2 dB from the
-    ///   normal approximation, and much higher latency and scratch footprint (`~370 KB`).
+    ///   normal approximation, and much higher latency and scratch footprint (`~368 KB`).
     ///
     /// Based on Kou, Lin & Fossorier (2001) and Chen & Fossorier (2002).
     ///
@@ -871,7 +865,7 @@ impl EgCyclic {
         // values (a known or shortened bit passed as, say, 1e6), which would otherwise round
         // every other bit to zero. A power-of-two rescaling of all LLRs shifts every exponent
         // equally, so it leaves the result bit-identical.
-        let mut hist = [0u32; 256];
+        let mut hist = [0u16; 256];
         let mut nonzero = 0u32;
         for &x in llrs {
             if x.is_finite() && x != 0.0 {
@@ -879,11 +873,13 @@ impl EgCyclic {
                 nonzero += 1;
             }
         }
-        let quant_scale = if nonzero > 0 {
+        // Divide by `reference` first rather than computing `SOFT_MEDIAN_Q / reference`: when
+        // `e_med <= 5`, multiplying `64.0 / 2^(e_med - 127)` would overflow `f32` to `+inf`.
+        let inv_ref = if nonzero > 0 {
             let mut seen = 0u32;
             let mut e_med = 0usize;
             for (e, &c) in hist.iter().enumerate() {
-                seen += c;
+                seen += c as u32;
                 if 2 * seen >= nonzero {
                     e_med = e;
                     break;
@@ -891,14 +887,14 @@ impl EgCyclic {
             }
             // `2^(e_med - 127)`; subnormals (e = 0) count as the smallest normal exponent.
             let reference = f32::from_bits((e_med.max(1) as u32) << 23);
-            SOFT_MEDIAN_Q / reference
+            1.0 / reference
         } else {
             0.0
         };
         let cap = SOFT_CH_CAP as f32;
         for (i, &x) in llrs.iter().enumerate() {
             let qv = if x.is_finite() {
-                let scaled = (x * quant_scale).clamp(-cap, cap);
+                let scaled = ((x * inv_ref) * SOFT_MEDIAN_Q).clamp(-cap, cap);
                 if scaled >= 0.0 {
                     (scaled + 0.5) as i32
                 } else {
@@ -1684,12 +1680,16 @@ mod tests {
                     .collect();
                 let lo: Vec<f32> = base.iter().map(|&x| x * 0.25).collect();
                 let hi: Vec<f32> = base.iter().map(|&x| x * 4.0).collect();
+                let tiny_scale = f32::from_bits((127 - 122) << 23); // 2^-122: tests e_med <= 5 without +inf overflow
+                let tiny: Vec<f32> = base.iter().map(|&x| x * tiny_scale).collect();
 
                 let d0 = eg.decode_soft_with_scratch(&base, 20, &mut sc).unwrap();
                 let d_lo = eg.decode_soft_with_scratch(&lo, 20, &mut sc).unwrap();
                 let d_hi = eg.decode_soft_with_scratch(&hi, 20, &mut sc).unwrap();
+                let d_tiny = eg.decode_soft_with_scratch(&tiny, 20, &mut sc).unwrap();
                 assert_eq!(d0, d_lo);
                 assert_eq!(d0, d_hi);
+                assert_eq!(d0, d_tiny);
             }
             assert_eq!(eg.soft_scratch().n, n);
         }

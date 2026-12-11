@@ -13,7 +13,7 @@ A summary of every measurement in [RESULTS.md](RESULTS.md), and what it adds up 
 | Medium soft blocks, `n` = 512–2048 | `HypercubeGldpc` | Lowest p99.9 decode time, no wrong answer ever passed as valid, no allocation, no noise estimate needed with `LlrScaleEstimator` |
 | High-rate soft blocks, `(1023, 781)` | `EgCyclic::decode_soft` | 0.82 dB from the limit at rate 0.76, between 5G polar `SCL8` and `ASCL128`; no wrong answer passed as valid and no pure noise accepted, no CRC, no noise estimate, no allocation |
 
-The last row also holds against the 5G NR LDPC codes at the same `(n, k)` ([details](RESULTS.md#soft-decision-results-vs-5g-nr-ldpc)), with a qualification: at `n ≥ 1024` it holds only against an untuned min-sum (factor 0.75, 20 iterations). An independent check with a real CRC-16 found that offset min-sum (offset 0.5, 50 iterations) is 0.14–0.26 dB better than GLDPC at `n ≥ 1024`, close to sum-product's 0.16–0.37 dB. GLDPC stays ahead at `n ≤ 512` (0.40 dB at `(256, 97)`, 0.05–0.09 dB at 512).
+The `HypercubeGldpc` row also holds against the 5G NR LDPC codes at the same `(n, k)` ([details](RESULTS.md#soft-decision-results-vs-5g-nr-ldpc)), with a qualification: at `n ≥ 1024` it holds only against an untuned min-sum (factor 0.75, 20 iterations). An independent check with a real CRC-16 found that offset min-sum (offset 0.5, 50 iterations) is 0.14–0.26 dB better than GLDPC at `n ≥ 1024`, close to sum-product's 0.16–0.37 dB. GLDPC stays ahead at `n ≤ 512` (0.40 dB at `(256, 97)`, 0.05–0.09 dB at 512).
 
 ## Soft decoding at WER 10⁻⁴
 
