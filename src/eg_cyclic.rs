@@ -746,8 +746,8 @@ impl EgCyclic {
     /// `llrs[i] > 0.0` favors bit `1` (`true`), `llrs[i] < 0.0` favors bit `0` (`false`).
     ///
     /// `max_iters`: 50 is a good default. At `(1023, 781)`, 3.5 dB, it halves the word errors
-    /// of 20 iterations (`1.2e-4` against `2.4e-4`) at no cost on good blocks, but raises the
-    /// worst case on pure noise from about 2 ms to 5 ms (single thread).
+    /// of 20 iterations (`1.3e-4` against `2.5e-4`) at no cost on good blocks, but pure noise
+    /// always runs the full budget, so its worst case grows 2.5× (1.5 ms at 50, single thread).
     ///
     /// The returned word is the last iteration's hard decision even when `converged` is
     /// `false`; check `converged` before trusting the message.
