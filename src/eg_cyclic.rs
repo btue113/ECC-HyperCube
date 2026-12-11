@@ -172,7 +172,7 @@ pub struct EgSoftScratch {
     n: usize,
     q: usize,
     ch_i32: Vec<i32>,
-    post_i32: Vec<i32>,
+    post_i16: Vec<i16>,
     post_next_i32: Vec<i32>,
     m1_i16: Vec<i16>,
     m2_i16: Vec<i16>,
@@ -194,7 +194,7 @@ impl EgSoftScratch {
             n,
             q,
             ch_i32: vec![0; n],
-            post_i32: vec![0; 2 * n],
+            post_i16: vec![0; 2 * n],
             post_next_i32: vec![0; 2 * n],
             m1_i16: vec![0; n],
             m2_i16: vec![0; n],
@@ -760,7 +760,7 @@ impl EgCyclic {
     ///   word errors converge to a wrong codeword, and it accepts 5–8% of pure-noise blocks.
     ///   Use it only behind a CRC.
     /// - `s = 6` (`(4095, 3367)`) has `262,080` parity-check edges, about 1.2 dB from the
-    ///   normal approximation, and much higher latency and scratch footprint (`~385 KB`).
+    ///   normal approximation, and much higher latency and scratch footprint (`~370 KB`).
     ///
     /// Based on Kou, Lin & Fossorier (2001) and Chen & Fossorier (2002).
     ///
@@ -914,8 +914,8 @@ impl EgCyclic {
                 0
             };
             scratch.ch_i32[i] = qv;
-            scratch.post_i32[i] = qv;
-            scratch.post_i32[i + n] = qv;
+            scratch.post_i16[i] = qv as i16;
+            scratch.post_i16[i + n] = qv as i16;
         }
 
         scratch.sm1_i16[..n].fill(0);
@@ -925,106 +925,95 @@ impl EgCyclic {
         scratch.signs[..n * q].fill(0);
 
         for iter in 1..=max_iters {
-            scratch.m1_i16[..n].fill(i16::MAX);
-            scratch.m2_i16[..n].fill(i16::MAX);
-            scratch.idx_new[..n].fill(0);
-            scratch.par_new[..n].fill(0);
+            // The loops below are branch-free over fixed-length slices so they vectorize. The
+            // first iteration needs no special case: the line state starts at zero, so every
+            // "old message" it subtracts is 0.
+            let EgSoftScratch {
+                ch_i32,
+                post_i16,
+                post_next_i32,
+                m1_i16,
+                m2_i16,
+                sm1_i16,
+                sm2_i16,
+                m1_idx,
+                idx_new,
+                par,
+                par_new,
+                signs,
+                ..
+            } = &mut *scratch;
+            let (m1_i16, m2_i16) = (&mut m1_i16[..n], &mut m2_i16[..n]);
+            let (sm1_i16, sm2_i16) = (&mut sm1_i16[..n], &mut sm2_i16[..n]);
+            let (m1_idx, idx_new) = (&mut m1_idx[..n], &mut idx_new[..n]);
+            let (par, par_new) = (&mut par[..n], &mut par_new[..n]);
+            m1_i16.fill(i16::MAX);
+            m2_i16.fill(i16::MAX);
+            idx_new.fill(0);
+            par_new.fill(0);
 
+            // Pass 1: each line's incoming messages (posterior minus what the line sent last
+            // time), keeping the two smallest magnitudes, where the smallest was, and parity.
             for (j, &dj) in self.d.iter().enumerate() {
                 let off = dj as usize;
-                let p_slice = &scratch.post_i32[off..off + n];
-                let s_slice = &mut scratch.signs[j * n..(j + 1) * n];
+                let p_slice = &post_i16[off..off + n];
+                let s_slice = &mut signs[j * n..(j + 1) * n];
                 let j_u8 = j as u8;
-                if iter == 1 {
-                    for l in 0..n {
-                        let v = p_slice[l].clamp(-16384, 16384) as i16;
-                        let sb = (v > 0) as u8;
-                        s_slice[l] = sb;
-                        scratch.par_new[l] ^= sb;
-                        let a = v.abs();
-                        let m1 = scratch.m1_i16[l];
-                        let m2 = scratch.m2_i16[l];
-                        if a < m1 {
-                            scratch.m2_i16[l] = m1;
-                            scratch.m1_i16[l] = a;
-                            scratch.idx_new[l] = j_u8;
-                        } else if a < m2 {
-                            scratch.m2_i16[l] = a;
-                        }
-                    }
-                } else {
-                    for l in 0..n {
-                        let old_mag = if scratch.m1_idx[l] == j_u8 {
-                            scratch.sm2_i16[l]
-                        } else {
-                            scratch.sm1_i16[l]
-                        };
-                        let old_ext_p = scratch.par[l] ^ s_slice[l];
-                        let old_msg = if old_ext_p == 1 {
-                            old_mag as i32
-                        } else {
-                            -(old_mag as i32)
-                        };
-                        let v = (p_slice[l] - old_msg).clamp(-16384, 16384) as i16;
-                        let sb = (v > 0) as u8;
-                        s_slice[l] = sb;
-                        scratch.par_new[l] ^= sb;
-                        let a = v.abs();
-                        let m1 = scratch.m1_i16[l];
-                        let m2 = scratch.m2_i16[l];
-                        if a < m1 {
-                            scratch.m2_i16[l] = m1;
-                            scratch.m1_i16[l] = a;
-                            scratch.idx_new[l] = j_u8;
-                        } else if a < m2 {
-                            scratch.m2_i16[l] = a;
-                        }
-                    }
+                for l in 0..n {
+                    let old_mag = if m1_idx[l] == j_u8 { sm2_i16[l] } else { sm1_i16[l] };
+                    // -1 when the old sign was 0
+                    let neg = (((par[l] ^ s_slice[l]) ^ 1) as i16).wrapping_neg();
+                    let old_msg = (old_mag ^ neg) - neg;
+                    let v = p_slice[l].saturating_sub(old_msg).clamp(-16384, 16384);
+                    let sb = (v > 0) as u8;
+                    s_slice[l] = sb;
+                    par_new[l] ^= sb;
+                    let a = v.abs();
+                    let m1 = m1_i16[l];
+                    // All ones when `a` is the new smallest. A mask, not `if`: the compiler
+                    // won't vectorize a conditional store-back of `idx_new[l]`.
+                    let lower = ((a < m1) as u8).wrapping_neg();
+                    m2_i16[l] = m2_i16[l].min(a.max(m1));
+                    m1_i16[l] = m1.min(a);
+                    idx_new[l] = (idx_new[l] & !lower) | (j_u8 & lower);
                 }
             }
 
             for l in 0..n {
-                scratch.sm1_i16[l] = ((3 * scratch.m1_i16[l] as i32) >> 3) as i16;
-                scratch.sm2_i16[l] = ((3 * scratch.m2_i16[l] as i32) >> 3) as i16;
+                sm1_i16[l] = ((3 * m1_i16[l] as i32) >> 3) as i16;
+                sm2_i16[l] = ((3 * m2_i16[l] as i32) >> 3) as i16;
             }
-            scratch.m1_idx[..n].copy_from_slice(&scratch.idx_new[..n]);
-            scratch.par[..n].copy_from_slice(&scratch.par_new[..n]);
+            m1_idx.copy_from_slice(idx_new);
+            par.copy_from_slice(par_new);
 
-            scratch.post_next_i32[..n].copy_from_slice(&scratch.ch_i32[..n]);
-            scratch.post_next_i32[n..2 * n].fill(0);
+            post_next_i32[..n].copy_from_slice(&ch_i32[..n]);
+            post_next_i32[n..2 * n].fill(0);
 
+            // Pass 2: each line sends every point the scaled smallest magnitude of the others,
+            // signed by the others' parity.
             for (j, &dj) in self.d.iter().enumerate() {
                 let off = dj as usize;
-                let pn_slice = &mut scratch.post_next_i32[off..off + n];
-                let s_slice = &scratch.signs[j * n..(j + 1) * n];
+                let pn_slice = &mut post_next_i32[off..off + n];
+                let s_slice = &signs[j * n..(j + 1) * n];
                 let j_u8 = j as u8;
                 for l in 0..n {
-                    let mag = if scratch.m1_idx[l] == j_u8 {
-                        scratch.sm2_i16[l]
-                    } else {
-                        scratch.sm1_i16[l]
-                    };
-                    let ext_p = scratch.par[l] ^ s_slice[l];
-                    let msg = if ext_p == 1 {
-                        mag as i32
-                    } else {
-                        -(mag as i32)
-                    };
-                    pn_slice[l] += msg;
+                    let mag = if m1_idx[l] == j_u8 { sm2_i16[l] } else { sm1_i16[l] };
+                    let neg = -(((par[l] ^ s_slice[l]) ^ 1) as i32);
+                    pn_slice[l] += (mag as i32 ^ neg) - neg;
                 }
             }
 
-            let (lo, hi) = scratch.post_next_i32[..2 * n].split_at(n);
+            let (lo, hi) = post_next_i32[..2 * n].split_at(n);
+            let (post_lo, post_hi) = post_i16[..2 * n].split_at_mut(n);
             for i in 0..n {
-                let raw = lo[i] + hi[i];
-                let val = (3 * raw + scratch.post_i32[i]) >> 2;
-                scratch.post_i32[i] = val;
-                scratch.post_i32[i + n] = val;
+                let val = ((3 * (lo[i] + hi[i]) + post_lo[i] as i32) >> 2).clamp(-16384, 16384) as i16;
+                post_lo[i] = val;
+                post_hi[i] = val;
             }
 
             word[..w].fill(0);
             for c in 0..n {
-                if scratch.post_i32[c] > 0 {
+                if scratch.post_i16[c] > 0 {
                     word[c >> 6] |= 1u64 << (c & 63);
                 }
             }
