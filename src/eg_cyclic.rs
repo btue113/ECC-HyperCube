@@ -31,6 +31,10 @@ use crate::{Bits, Error};
 const MAX_WORDS: usize = 64; // up to s = 6 (n = 4095 = 64 * 64 - 1)
 const MAX_N: usize = 4095; // up to s = 6 (n = 4^6 - 1)
 const MAX_Q: usize = 64; // up to s = 6 (q = 64)
+/// Soft decoding: a block's median |LLR| maps into `[SOFT_MEDIAN_Q, 2 · SOFT_MEDIAN_Q)` integer units.
+const SOFT_MEDIAN_Q: f32 = 64.0;
+/// Soft decoding: channel values are clamped to `±SOFT_CH_CAP` (64–128 × the median |LLR|).
+const SOFT_CH_CAP: i32 = 8192;
 
 #[inline(always)]
 fn wrap_add(a: usize, b: usize, n: usize) -> usize {
@@ -142,7 +146,8 @@ pub struct EgPackedDecision {
 /// Result of soft-decision decoding via [`EgCyclic::decode_soft`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EgSoftDecision {
-    /// Decoded systematic message bits (length `k`).
+    /// Decoded systematic message bits (length `k`). Filled in even when `converged` is
+    /// `false` (from the last iteration's hard decision), so check `converged` first.
     pub message: Bits,
     /// Decoded codeword bits (length `n`, parity at `0..parity_len`, message at `parity_len..n`).
     pub codeword: Bits,
@@ -729,19 +734,33 @@ impl EgCyclic {
 
     /// Soft-decision normalized min-sum belief propagation (`α = 3/8`, posterior damping `0.75`).
     ///
-    /// Uses compressed `O(n)` check-node state and integer `i16`/`i32` inner arithmetic after
-    /// normalizing `llrs` once per block, making it invariant to positive LLR scaling (`±6 dB`
-    /// noise-variance mismatch has no effect).
+    /// Each line keeps only its two smallest magnitudes, their position and its parity (`O(n)`),
+    /// plus one sign per line–point edge (`n · q` bytes, the bulk of the scratch). Arithmetic is
+    /// integer (`i16`/`i32`) after scaling each block by its median |LLR| (to within a factor
+    /// of 2) and clamping at 64–128 times that. Multiplying every LLR by the same positive
+    /// factor therefore makes no measurable difference (a `±6 dB` noise-variance mismatch has
+    /// no effect; powers of two are bit-identical), and a few very large or infinite LLRs are
+    /// clamped instead of drowning out the others.
     ///
     /// Convention (matches [`crate::HypercubeGldpc::decode_soft`]):
     /// `llrs[i] > 0.0` favors bit `1` (`true`), `llrs[i] < 0.0` favors bit `0` (`false`).
     ///
+    /// `max_iters`: 50 is a good default. At `(1023, 781)`, 3.5 dB, it halves the word errors
+    /// of 20 iterations (`1.2e-4` against `2.4e-4`) at no cost on good blocks, but raises the
+    /// worst case on pure noise from about 2 ms to 5 ms (single thread).
+    ///
+    /// The returned word is the last iteration's hard decision even when `converged` is
+    /// `false`; check `converged` before trusting the message.
+    ///
     /// Notes by block length:
-    /// - `s = 4` (`(255, 175)`) and `s = 5` (`(1023, 781)`) are the fast operating regime. At
-    ///   `s = 4` (`d_min >= 17`), misdecodes and pure-noise accepts can occur; at `s = 5`
-    ///   (`d_min >= 33`), detection is clean (`0` undetected / noise accepts in measurements).
-    /// - `s = 6` (`(4095, 3367)`) has `262,080` parity-check edges and much higher latency and
-    ///   scratch footprint (`~385 KB`).
+    /// - `s = 5` (`(1023, 781)`) is the recommended size: about 0.8 dB from the normal
+    ///   approximation at WER `1e-4`, with `0` undetected errors and `0` pure-noise accepts
+    ///   in measurements.
+    /// - `s = 4` (`(255, 175)`, `d_min >= 17`) cannot detect its own errors: about half its
+    ///   word errors converge to a wrong codeword, and it accepts 5–8% of pure-noise blocks.
+    ///   Use it only behind a CRC.
+    /// - `s = 6` (`(4095, 3367)`) has `262,080` parity-check edges, about 1.2 dB from the
+    ///   normal approximation, and much higher latency and scratch footprint (`~385 KB`).
     ///
     /// Based on Kou, Lin & Fossorier (2001) and Chen & Fossorier (2002).
     ///
@@ -845,20 +864,41 @@ impl EgCyclic {
             });
         }
 
-        // Scale-invariant per-block quantization to integer inner arithmetic (no_std: avoid f32::round).
-        let mut max_abs = 0.0f32;
+        // Per-block quantization to integers (no_std: avoid f32::round). Min-sum ignores a common
+        // LLR scale, so scale by the median |LLR| and clamp at `SOFT_CH_CAP`. The median is
+        // found to within a factor of 2 from a histogram of the f32 exponents (O(n), no
+        // allocation). Unlike the largest or the mean |LLR|, it cannot be dragged by a few huge
+        // values (a known or shortened bit passed as, say, 1e6), which would otherwise round
+        // every other bit to zero. A power-of-two rescaling of all LLRs shifts every exponent
+        // equally, so it leaves the result bit-identical.
+        let mut hist = [0u32; 256];
+        let mut nonzero = 0u32;
         for &x in llrs {
-            if x.is_finite() {
-                let a = if x < 0.0 { -x } else { x };
-                if a > max_abs {
-                    max_abs = a;
-                }
+            if x.is_finite() && x != 0.0 {
+                hist[((x.to_bits() >> 23) & 0xff) as usize] += 1;
+                nonzero += 1;
             }
         }
-        let quant_scale = if max_abs > 0.0 { 512.0 / max_abs } else { 0.0 };
+        let quant_scale = if nonzero > 0 {
+            let mut seen = 0u32;
+            let mut e_med = 0usize;
+            for (e, &c) in hist.iter().enumerate() {
+                seen += c;
+                if 2 * seen >= nonzero {
+                    e_med = e;
+                    break;
+                }
+            }
+            // `2^(e_med - 127)`; subnormals (e = 0) count as the smallest normal exponent.
+            let reference = f32::from_bits((e_med.max(1) as u32) << 23);
+            SOFT_MEDIAN_Q / reference
+        } else {
+            0.0
+        };
+        let cap = SOFT_CH_CAP as f32;
         for (i, &x) in llrs.iter().enumerate() {
             let qv = if x.is_finite() {
-                let scaled = x * quant_scale;
+                let scaled = (x * quant_scale).clamp(-cap, cap);
                 if scaled >= 0.0 {
                     (scaled + 0.5) as i32
                 } else {
@@ -866,9 +906,9 @@ impl EgCyclic {
                 }
             } else if x.is_infinite() {
                 if x > 0.0 {
-                    512
+                    SOFT_CH_CAP
                 } else {
-                    -512
+                    -SOFT_CH_CAP
                 }
             } else {
                 0
@@ -1664,6 +1704,47 @@ mod tests {
             }
             assert_eq!(eg.soft_scratch().n, n);
         }
+    }
+
+    #[test]
+    fn soft_decode_survives_one_huge_llr() {
+        // A single correct but enormous (or infinite) LLR, as a known or shortened bit might be
+        // passed, must not drown out the rest of the block.
+        let eg = EgCyclic::new(5).unwrap();
+        let (n, k) = (eg.codeword_len(), eg.message_len());
+        let mut rng = 0x0DD5_EED5_1234_5678u64;
+        let gauss = |g: &mut u64| -> f64 {
+            let a = (((xorshift(g) >> 11) as f64) + 0.5) / ((1u64 << 53) as f64);
+            let b = (((xorshift(g) >> 11) as f64) + 0.5) / ((1u64 << 53) as f64);
+            (-2.0 * a.ln()).sqrt() * (2.0 * std::f64::consts::PI * b).cos()
+        };
+        let sigma = (1.0 / (2.0 * (k as f64 / n as f64) * 10f64.powf(3.5 / 10.0))).sqrt();
+        let scale = 2.0 / (sigma * sigma);
+        let mut sc = eg.soft_scratch();
+        let (mut base_errs, mut big_errs, mut inf_errs) = (0, 0, 0);
+        for _ in 0..200 {
+            let msg: Bits = (0..k).map(|_| xorshift(&mut rng) & 1 != 0).collect();
+            let cw = eg.encode(&msg).unwrap();
+            let llrs: Vec<f32> = cw
+                .iter()
+                .map(|&b| (scale * (if b { 1.0 } else { -1.0 } + sigma * gauss(&mut rng))) as f32)
+                .collect();
+            let i = (xorshift(&mut rng) % n as u64) as usize;
+            let sign = if cw[i] { 1.0f32 } else { -1.0 };
+            let mut big = llrs.clone();
+            big[i] = sign * 1.0e6;
+            let mut inf = llrs.clone();
+            inf[i] = sign * f32::INFINITY;
+            for (y, errs) in [(&llrs, &mut base_errs), (&big, &mut big_errs), (&inf, &mut inf_errs)] {
+                let d = eg.decode_soft_with_scratch(y, 50, &mut sc).unwrap();
+                if !d.converged || d.message != msg {
+                    *errs += 1;
+                }
+            }
+        }
+        assert!(base_errs <= 2, "baseline errors {base_errs}");
+        assert!(big_errs <= base_errs + 2, "one 1e6 LLR: {big_errs} errors vs {base_errs}");
+        assert!(inf_errs <= base_errs + 2, "one infinite LLR: {inf_errs} errors vs {base_errs}");
     }
 
     #[test]
