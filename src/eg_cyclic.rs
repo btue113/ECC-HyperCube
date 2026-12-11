@@ -139,6 +139,71 @@ pub struct EgPackedDecision {
     pub used_peel: bool,
 }
 
+/// Result of soft-decision decoding via [`EgCyclic::decode_soft`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EgSoftDecision {
+    /// Decoded systematic message bits (length `k`).
+    pub message: Bits,
+    /// Decoded codeword bits (length `n`, parity at `0..parity_len`, message at `parity_len..n`).
+    pub codeword: Bits,
+    /// `true` iff all `n` affine-line parity checks held.
+    pub converged: bool,
+    /// Number of flooding iterations executed (`0` when hard decisions already satisfied all checks).
+    pub iters: usize,
+}
+
+/// Result of zero-allocation soft-decision decoding via [`EgCyclic::decode_soft_into`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EgSoftPackedDecision {
+    /// `true` iff all `n` affine-line parity checks held.
+    pub converged: bool,
+    /// Number of flooding iterations executed (`0` when hard decisions already satisfied all checks).
+    pub iters: usize,
+}
+
+/// Reusable scratch buffers for zero-allocation soft decoding with [`EgCyclic`].
+#[derive(Debug, Clone)]
+pub struct EgSoftScratch {
+    n: usize,
+    q: usize,
+    ch_i32: Vec<i32>,
+    post_i32: Vec<i32>,
+    post_next_i32: Vec<i32>,
+    m1_i16: Vec<i16>,
+    m2_i16: Vec<i16>,
+    sm1_i16: Vec<i16>,
+    sm2_i16: Vec<i16>,
+    m1_idx: Vec<u8>,
+    idx_new: Vec<u8>,
+    par: Vec<u8>,
+    par_new: Vec<u8>,
+    signs: Vec<u8>,
+}
+
+impl EgSoftScratch {
+    /// Allocates soft-decoder scratch buffers sized for `code`.
+    pub fn new(code: &EgCyclic) -> Self {
+        let n = code.codeword_len();
+        let q = code.votes_per_bit();
+        Self {
+            n,
+            q,
+            ch_i32: vec![0; n],
+            post_i32: vec![0; 2 * n],
+            post_next_i32: vec![0; 2 * n],
+            m1_i16: vec![0; n],
+            m2_i16: vec![0; n],
+            sm1_i16: vec![0; n],
+            sm2_i16: vec![0; n],
+            m1_idx: vec![0; n],
+            idx_new: vec![0; n],
+            par: vec![0; n],
+            par_new: vec![0; n],
+            signs: vec![0; n * q],
+        }
+    }
+}
+
 /// Cyclic Euclidean Geometry code `EG(2, 2^s)` (`s = 2..=6`).
 ///
 /// ```
@@ -310,6 +375,12 @@ impl EgCyclic {
     #[inline]
     pub fn votes_per_bit(&self) -> usize {
         self.q
+    }
+
+    /// Sorted offsets `d[0..q]` of the base affine line: line `l` contains `(l + d[j]) % n`.
+    #[inline]
+    pub fn base_line_offsets(&self) -> &[u16] {
+        &self.d
     }
 
     /// Worst-case guaranteed correctable bit flips (`q / 2`, minimum distance `>= q + 1`).
@@ -647,6 +718,289 @@ impl EgCyclic {
             converged: false,
             flips: 0,
             used_peel: true,
+        })
+    }
+
+    /// Allocates reusable scratch buffers for [`Self::decode_soft_with_scratch`] and
+    /// [`Self::decode_soft_into`].
+    pub fn soft_scratch(&self) -> EgSoftScratch {
+        EgSoftScratch::new(self)
+    }
+
+    /// Soft-decision normalized min-sum belief propagation (`α = 3/8`, posterior damping `0.75`).
+    ///
+    /// Uses compressed `O(n)` check-node state and integer `i16`/`i32` inner arithmetic after
+    /// normalizing `llrs` once per block, making it invariant to positive LLR scaling (`±6 dB`
+    /// noise-variance mismatch has no effect).
+    ///
+    /// Convention (matches [`crate::HypercubeGldpc::decode_soft`]):
+    /// `llrs[i] > 0.0` favors bit `1` (`true`), `llrs[i] < 0.0` favors bit `0` (`false`).
+    ///
+    /// Notes by block length:
+    /// - `s = 4` (`(255, 175)`) and `s = 5` (`(1023, 781)`) are the fast operating regime. At
+    ///   `s = 4` (`d_min >= 17`), misdecodes and pure-noise accepts can occur; at `s = 5`
+    ///   (`d_min >= 33`), detection is clean (`0` undetected / noise accepts in measurements).
+    /// - `s = 6` (`(4095, 3367)`) has `262,080` parity-check edges and much higher latency and
+    ///   scratch footprint (`~385 KB`).
+    ///
+    /// Based on Kou, Lin & Fossorier (2001) and Chen & Fossorier (2002).
+    ///
+    /// ```
+    /// use ecc_hypercube::EgCyclic;
+    ///
+    /// let eg = EgCyclic::new(4).unwrap();
+    /// let msg: Vec<bool> = (0..eg.message_len()).map(|i| i % 5 == 0).collect();
+    /// let cw = eg.encode(&msg).unwrap();
+    /// let mut llrs: Vec<f32> = cw.iter().map(|&b| if b { 4.0 } else { -4.0 }).collect();
+    /// for &pos in &[0usize, 17, 44, 89, 130, 172, 211, 240, 250] {
+    ///     llrs[pos] = -0.25 * llrs[pos].signum();
+    /// }
+    /// let dec = eg.decode_soft(&llrs, 20).unwrap();
+    /// assert!(dec.converged);
+    /// assert_eq!(dec.message, msg);
+    /// ```
+    pub fn decode_soft(&self, llrs: &[f32], max_iters: usize) -> Result<EgSoftDecision, Error> {
+        let mut scratch = self.soft_scratch();
+        self.decode_soft_with_scratch(llrs, max_iters, &mut scratch)
+    }
+
+    /// Soft-decision decoding reusing `scratch` (still allocates the returned `Bits`).
+    pub fn decode_soft_with_scratch(
+        &self,
+        llrs: &[f32],
+        max_iters: usize,
+        scratch: &mut EgSoftScratch,
+    ) -> Result<EgSoftDecision, Error> {
+        let mut cw_w = [0u64; MAX_WORDS];
+        let dec = self.decode_soft_into(llrs, max_iters, scratch, &mut cw_w[..self.words])?;
+        let codeword: Bits = (0..self.n)
+            .map(|c| (cw_w[c >> 6] >> (c & 63)) & 1 != 0)
+            .collect();
+        let message = codeword[self.parity_len..].to_vec();
+        Ok(EgSoftDecision {
+            message,
+            codeword,
+            converged: dec.converged,
+            iters: dec.iters,
+        })
+    }
+
+    /// Zero-allocation soft-decision decoding into packed LSB-first `out_codeword` (`len == words_len`).
+    #[allow(clippy::needless_range_loop)]
+    pub fn decode_soft_into(
+        &self,
+        llrs: &[f32],
+        max_iters: usize,
+        scratch: &mut EgSoftScratch,
+        out_codeword: &mut [u64],
+    ) -> Result<EgSoftPackedDecision, Error> {
+        if llrs.len() != self.n {
+            return Err(Error::Length {
+                expected: self.n,
+                got: llrs.len(),
+            });
+        }
+        if out_codeword.len() != self.words {
+            return Err(Error::Length {
+                expected: self.words,
+                got: out_codeword.len(),
+            });
+        }
+        if scratch.n != self.n {
+            return Err(Error::Length {
+                expected: self.n,
+                got: scratch.n,
+            });
+        }
+        if scratch.q != self.q {
+            return Err(Error::Length {
+                expected: self.q,
+                got: scratch.q,
+            });
+        }
+
+        let n = self.n;
+        let q = self.q;
+        let w = self.words;
+
+        let mut word = [0u64; MAX_WORDS];
+        for (c, &v) in llrs.iter().enumerate() {
+            if v > 0.0 {
+                word[c >> 6] |= 1u64 << (c & 63);
+            }
+        }
+        let mut syn = [0u64; MAX_WORDS];
+        if self.syndromes_words(&word, &mut syn) {
+            out_codeword.copy_from_slice(&word[..w]);
+            return Ok(EgSoftPackedDecision {
+                converged: true,
+                iters: 0,
+            });
+        }
+        if max_iters == 0 {
+            out_codeword.copy_from_slice(&word[..w]);
+            return Ok(EgSoftPackedDecision {
+                converged: false,
+                iters: 0,
+            });
+        }
+
+        // Scale-invariant per-block quantization to integer inner arithmetic (no_std: avoid f32::round).
+        let mut max_abs = 0.0f32;
+        for &x in llrs {
+            if x.is_finite() {
+                let a = if x < 0.0 { -x } else { x };
+                if a > max_abs {
+                    max_abs = a;
+                }
+            }
+        }
+        let quant_scale = if max_abs > 0.0 { 512.0 / max_abs } else { 0.0 };
+        for (i, &x) in llrs.iter().enumerate() {
+            let qv = if x.is_finite() {
+                let scaled = x * quant_scale;
+                if scaled >= 0.0 {
+                    (scaled + 0.5) as i32
+                } else {
+                    (scaled - 0.5) as i32
+                }
+            } else if x.is_infinite() {
+                if x > 0.0 {
+                    512
+                } else {
+                    -512
+                }
+            } else {
+                0
+            };
+            scratch.ch_i32[i] = qv;
+            scratch.post_i32[i] = qv;
+            scratch.post_i32[i + n] = qv;
+        }
+
+        scratch.sm1_i16[..n].fill(0);
+        scratch.sm2_i16[..n].fill(0);
+        scratch.m1_idx[..n].fill(0);
+        scratch.par[..n].fill(0);
+        scratch.signs[..n * q].fill(0);
+
+        for iter in 1..=max_iters {
+            scratch.m1_i16[..n].fill(i16::MAX);
+            scratch.m2_i16[..n].fill(i16::MAX);
+            scratch.idx_new[..n].fill(0);
+            scratch.par_new[..n].fill(0);
+
+            for (j, &dj) in self.d.iter().enumerate() {
+                let off = dj as usize;
+                let p_slice = &scratch.post_i32[off..off + n];
+                let s_slice = &mut scratch.signs[j * n..(j + 1) * n];
+                let j_u8 = j as u8;
+                if iter == 1 {
+                    for l in 0..n {
+                        let v = p_slice[l].clamp(-16384, 16384) as i16;
+                        let sb = (v > 0) as u8;
+                        s_slice[l] = sb;
+                        scratch.par_new[l] ^= sb;
+                        let a = v.abs();
+                        let m1 = scratch.m1_i16[l];
+                        let m2 = scratch.m2_i16[l];
+                        if a < m1 {
+                            scratch.m2_i16[l] = m1;
+                            scratch.m1_i16[l] = a;
+                            scratch.idx_new[l] = j_u8;
+                        } else if a < m2 {
+                            scratch.m2_i16[l] = a;
+                        }
+                    }
+                } else {
+                    for l in 0..n {
+                        let old_mag = if scratch.m1_idx[l] == j_u8 {
+                            scratch.sm2_i16[l]
+                        } else {
+                            scratch.sm1_i16[l]
+                        };
+                        let old_ext_p = scratch.par[l] ^ s_slice[l];
+                        let old_msg = if old_ext_p == 1 {
+                            old_mag as i32
+                        } else {
+                            -(old_mag as i32)
+                        };
+                        let v = (p_slice[l] - old_msg).clamp(-16384, 16384) as i16;
+                        let sb = (v > 0) as u8;
+                        s_slice[l] = sb;
+                        scratch.par_new[l] ^= sb;
+                        let a = v.abs();
+                        let m1 = scratch.m1_i16[l];
+                        let m2 = scratch.m2_i16[l];
+                        if a < m1 {
+                            scratch.m2_i16[l] = m1;
+                            scratch.m1_i16[l] = a;
+                            scratch.idx_new[l] = j_u8;
+                        } else if a < m2 {
+                            scratch.m2_i16[l] = a;
+                        }
+                    }
+                }
+            }
+
+            for l in 0..n {
+                scratch.sm1_i16[l] = ((3 * scratch.m1_i16[l] as i32) >> 3) as i16;
+                scratch.sm2_i16[l] = ((3 * scratch.m2_i16[l] as i32) >> 3) as i16;
+            }
+            scratch.m1_idx[..n].copy_from_slice(&scratch.idx_new[..n]);
+            scratch.par[..n].copy_from_slice(&scratch.par_new[..n]);
+
+            scratch.post_next_i32[..n].copy_from_slice(&scratch.ch_i32[..n]);
+            scratch.post_next_i32[n..2 * n].fill(0);
+
+            for (j, &dj) in self.d.iter().enumerate() {
+                let off = dj as usize;
+                let pn_slice = &mut scratch.post_next_i32[off..off + n];
+                let s_slice = &scratch.signs[j * n..(j + 1) * n];
+                let j_u8 = j as u8;
+                for l in 0..n {
+                    let mag = if scratch.m1_idx[l] == j_u8 {
+                        scratch.sm2_i16[l]
+                    } else {
+                        scratch.sm1_i16[l]
+                    };
+                    let ext_p = scratch.par[l] ^ s_slice[l];
+                    let msg = if ext_p == 1 {
+                        mag as i32
+                    } else {
+                        -(mag as i32)
+                    };
+                    pn_slice[l] += msg;
+                }
+            }
+
+            let (lo, hi) = scratch.post_next_i32[..2 * n].split_at(n);
+            for i in 0..n {
+                let raw = lo[i] + hi[i];
+                let val = (3 * raw + scratch.post_i32[i]) >> 2;
+                scratch.post_i32[i] = val;
+                scratch.post_i32[i + n] = val;
+            }
+
+            word[..w].fill(0);
+            for c in 0..n {
+                if scratch.post_i32[c] > 0 {
+                    word[c >> 6] |= 1u64 << (c & 63);
+                }
+            }
+            if self.syndromes_words(&word, &mut syn) {
+                out_codeword.copy_from_slice(&word[..w]);
+                return Ok(EgSoftPackedDecision {
+                    converged: true,
+                    iters: iter,
+                });
+            }
+        }
+
+        out_codeword.copy_from_slice(&word[..w]);
+        Ok(EgSoftPackedDecision {
+            converged: false,
+            iters: max_iters,
         })
     }
 
@@ -1194,5 +1548,179 @@ mod tests {
             wrong <= 2,
             "expected flip cap to suppress distant misdecodes, got wrong={wrong}"
         );
+    }
+
+    #[test]
+    fn soft_decode_all_sizes_and_edge_cases() {
+        let mut rng = 0x1122_3344_5566_7788u64;
+        for s in 2..=6 {
+            let eg = EgCyclic::new(s).unwrap();
+            let msg: Bits = (0..eg.message_len())
+                .map(|_| xorshift(&mut rng) & 1 != 0)
+                .collect();
+            let cw = eg.encode(&msg).unwrap();
+
+            let clean: Vec<f32> = cw.iter().map(|&b| if b { 4.0 } else { -4.0 }).collect();
+            let dec0 = eg.decode_soft(&clean, 20).unwrap();
+            assert!(dec0.converged);
+            assert_eq!(dec0.iters, 0);
+            assert_eq!(dec0.codeword, cw);
+            assert_eq!(dec0.message, msg);
+
+            let dec_zero_clean = eg.decode_soft(&clean, 0).unwrap();
+            assert!(dec_zero_clean.converged);
+            assert_eq!(dec_zero_clean.iters, 0);
+            assert_eq!(dec_zero_clean.message, msg);
+
+            let mut noisy = clean.clone();
+            let flip_count = (s as usize).min(eg.guaranteed_flips());
+            for pos in 0..flip_count {
+                let idx = (pos * 13 + 1) % eg.codeword_len();
+                noisy[idx] = -0.35 * noisy[idx].signum();
+            }
+
+            let dec_zero_noisy = eg.decode_soft(&noisy, 0).unwrap();
+            assert!(!dec_zero_noisy.converged);
+            assert_eq!(dec_zero_noisy.iters, 0);
+
+            let dec1 = eg.decode_soft(&noisy, 20).unwrap();
+            assert!(dec1.converged, "s={s} failed mild soft decode");
+            assert!(dec1.iters > 0);
+            assert_eq!(dec1.codeword, cw);
+            assert_eq!(dec1.message, msg);
+
+            let mut scratch = eg.soft_scratch();
+            let mut out_w = vec![0u64; eg.words_len()];
+            let dec2 = eg.decode_soft_into(&noisy, 20, &mut scratch, &mut out_w).unwrap();
+            assert_eq!(dec2.converged, dec1.converged);
+            assert_eq!(dec2.iters, dec1.iters);
+            let mut msg_w = vec![0u64; eg.message_words_len()];
+            eg.extract_message_packed(&out_w, &mut msg_w).unwrap();
+            let extracted: Bits = (0..eg.message_len())
+                .map(|i| (msg_w[i >> 6] >> (i & 63)) & 1 != 0)
+                .collect();
+            assert_eq!(extracted, msg);
+
+            // Edge values: all zero, NaN, +/-inf (no panics, returns valid length).
+            let zeros = vec![0.0f32; eg.codeword_len()];
+            let dz = eg.decode_soft(&zeros, 5).unwrap();
+            assert_eq!(dz.codeword.len(), eg.codeword_len());
+
+            let mut specials = clean.clone();
+            specials[0] = f32::NAN;
+            specials[1] = f32::INFINITY;
+            specials[2] = f32::NEG_INFINITY;
+            let ds = eg.decode_soft(&specials, 5).unwrap();
+            assert_eq!(ds.codeword.len(), eg.codeword_len());
+        }
+
+        // Length & scratch mismatches.
+        let eg4 = EgCyclic::new(4).unwrap();
+        let eg5 = EgCyclic::new(5).unwrap();
+        let mut sc5 = eg5.soft_scratch();
+        let mut out4 = vec![0u64; eg4.words_len()];
+        assert!(matches!(
+            eg4.decode_soft(&[1.0; 10], 5),
+            Err(Error::Length { expected: 255, got: 10 })
+        ));
+        assert!(matches!(
+            eg4.decode_soft_into(&vec![1.0; 255], 5, &mut eg4.soft_scratch(), &mut [0u64; 2]),
+            Err(Error::Length { expected: 4, got: 2 })
+        ));
+        assert!(matches!(
+            eg4.decode_soft_into(&vec![1.0; 255], 5, &mut sc5, &mut out4),
+            Err(Error::Length { expected: 255, got: 1023 })
+        ));
+    }
+
+    #[test]
+    fn soft_decode_scale_invariant() {
+        let mut rng = 0xCAFE_BEEF_9988_7766u64;
+        for s in [4u32, 5] {
+            let eg = EgCyclic::new(s).unwrap();
+            let n = eg.codeword_len();
+            let mut sc = eg.soft_scratch();
+            for _ in 0..20 {
+                let msg: Bits = (0..eg.message_len())
+                    .map(|_| xorshift(&mut rng) & 1 != 0)
+                    .collect();
+                let cw = eg.encode(&msg).unwrap();
+                let base: Vec<f32> = cw
+                    .iter()
+                    .map(|&b| {
+                        let sig = if b { 1.0f32 } else { -1.0f32 };
+                        let u = ((xorshift(&mut rng) >> 40) as f32) / ((1u32 << 24) as f32) - 0.5;
+                        4.0 * (sig + 1.8 * u)
+                    })
+                    .collect();
+                let lo: Vec<f32> = base.iter().map(|&x| x * 0.25).collect();
+                let hi: Vec<f32> = base.iter().map(|&x| x * 4.0).collect();
+
+                let d0 = eg.decode_soft_with_scratch(&base, 20, &mut sc).unwrap();
+                let d_lo = eg.decode_soft_with_scratch(&lo, 20, &mut sc).unwrap();
+                let d_hi = eg.decode_soft_with_scratch(&hi, 20, &mut sc).unwrap();
+                assert_eq!(d0, d_lo);
+                assert_eq!(d0, d_hi);
+            }
+            assert_eq!(eg.soft_scratch().n, n);
+        }
+    }
+
+    #[test]
+    fn soft_decode_beyond_hard_bound_and_noise_rejection() {
+        let eg = EgCyclic::new(5).unwrap(); // (1023, 781), guaranteed_flips = 16
+        let n = eg.codeword_len();
+        let k = eg.message_len();
+        let mut rng = 0x7777_8888_9999_AAAAu64;
+        let gauss = |g: &mut u64| -> f64 {
+            let a = (((xorshift(g) >> 11) as f64) + 0.5) / ((1u64 << 53) as f64);
+            let b = (((xorshift(g) >> 11) as f64) + 0.5) / ((1u64 << 53) as f64);
+            (-2.0 * a.ln()).sqrt() * (2.0 * std::f64::consts::PI * b).cos()
+        };
+
+        // At 3.25 dB, many blocks have > 16 hard-slice flips where hard decode fails but soft succeeds.
+        let sigma = (1.0 / (2.0 * (k as f64 / n as f64) * 10f64.powf(3.25 / 10.0))).sqrt();
+        let scale = 2.0 / (sigma * sigma);
+        let mut sc = eg.soft_scratch();
+        let mut recovered_beyond_hard = 0usize;
+        for _ in 0..200 {
+            let msg: Bits = (0..k).map(|_| xorshift(&mut rng) & 1 != 0).collect();
+            let cw = eg.encode(&msg).unwrap();
+            let llrs: Vec<f32> = cw
+                .iter()
+                .map(|&b| {
+                    let s = if b { 1.0 } else { -1.0 };
+                    (scale * (s + sigma * gauss(&mut rng))) as f32
+                })
+                .collect();
+            let hard_flips = cw
+                .iter()
+                .zip(&llrs)
+                .filter(|&(&b, &l)| b != (l > 0.0))
+                .count();
+            if hard_flips > eg.guaranteed_flips() {
+                let hard_rx: Bits = llrs.iter().map(|&l| l > 0.0).collect();
+                let hard_dec = eg.decode(&hard_rx).unwrap();
+                let soft_dec = eg.decode_soft_with_scratch(&llrs, 20, &mut sc).unwrap();
+                if !hard_dec.converged && soft_dec.converged && soft_dec.message == msg {
+                    recovered_beyond_hard += 1;
+                }
+            }
+        }
+        assert!(
+            recovered_beyond_hard >= 10,
+            "expected >= 10 recoveries past hard bound, got {recovered_beyond_hard}"
+        );
+
+        // Pure noise rejection: 0/100 pure-noise blocks accepted at s = 5.
+        let mut noise_accepted = 0usize;
+        for _ in 0..100 {
+            let llrs: Vec<f32> = (0..n).map(|_| (scale * sigma * gauss(&mut rng)) as f32).collect();
+            let dec = eg.decode_soft_with_scratch(&llrs, 20, &mut sc).unwrap();
+            if dec.converged {
+                noise_accepted += 1;
+            }
+        }
+        assert_eq!(noise_accepted, 0, "unexpected pure-noise accept at s = 5");
     }
 }

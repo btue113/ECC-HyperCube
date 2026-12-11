@@ -163,3 +163,38 @@ fn eg_cyclic_decode_packed_allocates_nothing() {
     });
     assert_eq!(n, 0);
 }
+
+#[test]
+fn eg_cyclic_decode_soft_into_allocates_nothing() {
+    for s in [4u32, 5] {
+        let eg = EgCyclic::new(s).unwrap();
+        let k = eg.message_len();
+        let ws = words(
+            |g| {
+                let msg: Vec<bool> = (0..k).map(|_| g.next() & 1 == 1).collect();
+                eg.encode(&msg).unwrap()
+            },
+            60,
+            0.65,
+            11 + s as u64,
+        );
+        let ys: Vec<Vec<f32>> = ws
+            .iter()
+            .map(|w| w.iter().map(|&v| v as f32).collect())
+            .collect();
+        let mut scratch = eg.soft_scratch();
+        let mut out_cw = vec![0u64; eg.words_len()];
+        eg.decode_soft_into(&ys[0], 20, &mut scratch, &mut out_cw)
+            .unwrap();
+        let n = allocations(|| {
+            for y in &ys {
+                eg.decode_soft_into(y, 20, &mut scratch, &mut out_cw)
+                    .unwrap();
+            }
+        });
+        assert_eq!(
+            n, 0,
+            "EgCyclic s={s} decode_soft_into allocated {n} times when warm"
+        );
+    }
+}

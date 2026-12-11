@@ -25,7 +25,8 @@
 //!
 //! Decode speeds have only been measured on desktop CPUs. The RM ensemble works in `f64`,
 //! which microcontrollers with a single-precision FPU (Cortex-M4F/M33) run in software;
-//! `HypercubeGldpc` uses `f32`, and `EgCyclic` uses integer bit operations.
+//! `HypercubeGldpc` uses `f32`, and `EgCyclic` uses integer bit operations (with integer
+//! `i16`/`i32` inner arithmetic and per-block `f32` LLR normalization for soft decoding).
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -45,7 +46,9 @@ pub mod llr_scale;
 pub mod reed_muller;
 
 pub use cube_code::{CubeCode, RmScratch, SoftDecision, TiltSchedule};
-pub use eg_cyclic::{EgCyclic, EgDecision, EgPackedDecision};
+pub use eg_cyclic::{
+    EgCyclic, EgDecision, EgPackedDecision, EgSoftDecision, EgSoftPackedDecision, EgSoftScratch,
+};
 pub use gldpc::{GldpcDecision, GldpcRate, GldpcScratch, HypercubeGldpc};
 pub use hypercube::HyperCube;
 pub use llr_scale::LlrScaleEstimator;
