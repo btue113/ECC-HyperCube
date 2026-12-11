@@ -64,12 +64,30 @@ The visual walkthroughs live in the [blog series](https://tuebui.com/series/erro
 | `EG(2, 32)` (1023, 781) | **3.52 dB** | 0.82 dB | 3.65 / 3.47 dB | 0 of 615 | 0 of 3,000 | 76 / 251 µs | 1.5 ms |
 | `EG(2, 64)` (4095, 3367) | ≈3.92 dB (72 and 4 errors at 3.9 and 4.0 dB) | 1.16 dB | — (5G polar stops at 1024) | 0 of 180 | 0 of 1,000 | 705 / 3,216 µs | 11.5 ms |
 
-- **`(1023, 781)` is the one to use:** 0.13 dB ahead of `SCL8` at the same rate, within 0.05 dB of `ASCL128`, and the only one of the three with clean detection: no wrong answer and no noise block passed as valid, with no CRC (at rate 1/2, `ASCL128` + CRC-11 passed 36% of its wrong answers and 6.5% of pure noise; [Real-time behaviour](#real-time-behaviour)). It is a high-rate code (76.3%); nothing else in this library covers that rate.
+- **`(1023, 781)` is the one to use:** 0.13 dB ahead of `SCL8` at the same rate, within 0.05 dB of `ASCL128`, 0.15 dB ahead of 5G NR LDPC + CRC-16 ([below](#soft-decision-results-egcyclic)), and the only one of the three with clean detection: no wrong answer and no noise block passed as valid, with no CRC (at rate 1/2, `ASCL128` + CRC-11 passed 36% of its wrong answers and 6.5% of pure noise; [Real-time behaviour](#real-time-behaviour)). It is a high-rate code (76.3%); nothing else in this library covers that rate.
 - **`(255, 175)` beats both polar decoders by 0.25 dB or more but cannot detect its own errors** (`d_min = 17`): 43% of its errors converge to a wrong codeword, and it accepts 5% of pure-noise blocks. Use it only behind a CRC.
 - **Soft BCH is far behind:** Chase-II on the bracketing BCH codes, at 4.0 dB with `p = 6` (64 test patterns), still fails 1.9–2.4% of blocks at `n = 255` and 26–34% at `n = 1023` ([`eg_soft_bch_chase.csv`](wer/eg_soft_bch_chase.csv)).
 - **The iteration cap is a dial:** at `(1023, 781)`, 20 iterations instead of 50 reaches `10⁻⁴` about 0.08 dB later (`2.5×10⁻⁴` against `1.3×10⁻⁴` at 3.5 dB). Pure noise always runs the full cap, so its worst case scales with it: about 2.5× shorter at 20 (estimated from the 50-iteration time, not measured).
 - **No noise estimate needed:** scaling every LLR by the same factor makes no measurable difference (±6 dB tested; powers of two give bit-identical output), and one huge or infinite LLR, such as a known or shortened bit, is clamped instead of drowning out the others.
 - **Footprint:** the same 104 / 264 / 776 B of tables, plus a caller-owned `EgSoftScratch` of 11 / 60 / 368 KB (computed from its buffers: `28n + n·q` bytes, mostly one sign per line–point edge), and no allocation when warm (`tests/zero_alloc.rs`).
+
+**Against 5G NR LDPC at the same `(n, k)`.** The 5G code for 781 payload bits in 1,023 channel bits (base graph 1, `Z = 36`; with CRC-16, 797 bits, `Z = 40`), built by `scripts/nr_ldpc.py` and decoded by [`examples/nr_ldpc_check.rs`](../examples/nr_ldpc_check.rs): random payloads, a real TS 38.212 CRC-16 inside the 1,023 bits, row-layered decoders. The factors were re-tuned at 3.25 dB at this rate (offset 0.25 / 0.5 / 0.75, normalized 0.75 / 0.8125 / 0.875); the best are the same as at rate 1/2. Eb/N0 at WER `10⁻⁴`, about 100 errors per point:
+
+| Decoder | Eb/N0 at `10⁻⁴` | `EgCyclic` ahead by | Undetected errors |
+| :--- | :---: | :---: | :--- |
+| **`EgCyclic` `decode_soft`, 50 it., no CRC** | **3.52 dB** | — | 0 of 615 |
+| LDPC offset min-sum 0.5, 50 it. + CRC-16 | 3.67 dB | 0.15 dB | 0 of 275 |
+| LDPC sum-product, 50 it. + CRC-16 | 3.72 dB | 0.20 dB | 0 of 293 |
+| LDPC normalized min-sum 0.8125, 50 it. + CRC-16 | 3.72 dB | 0.20 dB | 0 of 285 |
+| LDPC normalized min-sum 0.75, 20 it. + CRC-16 | 3.79 dB | 0.27 dB | 0 of 300 |
+| LDPC sum-product, 50 it., no CRC | 3.49 dB | −0.04 dB | 22 of 300 |
+| LDPC offset min-sum 0.5, 50 it., no CRC | 3.48 dB | −0.04 dB | 22 of 257 |
+
+- **At equal detection `EgCyclic` is 0.15–0.27 dB ahead.** LDPC needs the CRC to match its detection, and the CRC's 16 bits come out of the same 1,023; that rate loss outweighs LDPC's slightly better decoding. This is the reverse of GLDPC at rate 1/2, where a tuned LDPC min-sum is 0.14 dB ahead at `n = 1024` ([below](#independent-check-at-equal-detection)).
+- **Without a CRC LDPC ties within 0.04 dB, but 7–9% of its errors pass its parity checks** (18% at 3.75 dB with offset min-sum); `EgCyclic` passed none.
+- **Not measured:** LDPC decode time (`nr_ldpc_check` does not time its decoder; at about 4 layered iterations near `10⁻⁴` against `EgCyclic`'s 2.5, but with 3–4 checks per bit against 32, LDPC does much less work per block), and either code's error floor below about `10⁻⁵`. 5G LDPC is built for flexible rates and retransmission, not tuned for this one point.
+
+Data: [`eg_soft_nr_ldpc.csv`](wer/eg_soft_nr_ldpc.csv) (`python3 scripts/nr_ldpc.py 1023 797`, then `cargo run --release --example nr_ldpc_check -- 1023 781 16 oms:0.5:50 3.5,3.75,4.0 6000000 100`, and likewise for the other rows; `0` instead of `16` and the `nr_1023_781` code for no CRC).
 
 WER: [`eg_soft_wer.csv`](wer/eg_soft_wer.csv) (`cargo run --release --example wer -- eg <s> <max_iters> <Eb/N0 list> [max_words] [max_errs]`, 8 threads, 100 errors per point except at `n = 4095`, capped at 400,000 words). Polar: [`eg_soft_polar.csv`](wer/eg_soft_polar.csv), AFF3CT v3.0.2 with the same command line as the rate-1/2 comparison below (`-K` = payload + 11, 5G construction); polar `n` is 256 / 1024 against `EgCyclic`'s 255 / 1023. Timing: [`eg_soft_realtime.csv`](wer/eg_soft_realtime.csv) (`REALTIME_REPEATS=6 cargo run --release --example realtime eg`), one thread, smallest of 6 repeats. The detection counts combine the WER runs and the realtime run. Limits: normal approximation for each `(n, k)` (`scripts/normal_approx.py`).
 
